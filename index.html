@@ -55,7 +55,8 @@ button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 #drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted)}
 #drop.over{border-color:var(--accent);color:var(--accent)}
 #chartwrap{position:relative}
-#chart{touch-action:none;user-select:none;-webkit-user-select:none}
+#chart{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#wxSolar,#wxWind{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #zoomInfo{margin:0 0 4px}
 .pan{display:flex;align-items:center;gap:4px;margin:6px 0 4px 12px}
 .pan button{padding:0 7px;height:20px;line-height:1;font-size:11px}
@@ -518,14 +519,15 @@ function drawChart(W,A){
   const tAt=v=>W.t0+(Math.max(M.l,Math.min(w-M.r,v))-M.l)/pw*(W.t1-W.t0);
   const endDrag=()=>{drag=null;sel.setAttribute('visibility','hidden');selL.setAttribute('visibility','hidden')};
   ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
-  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;const a=drag,b=px(e);endDrag();
-    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}});
+  const selMove=(a,xx)=>{const x0=Math.max(M.l,Math.min(a,xx)),x1=Math.min(w-M.r,Math.max(a,xx));sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible');
+    selL.setAttribute('x',(x0+x1)/2);selL.textContent=fmtHM(tAt(x0))+' – '+fmtHM(tAt(x1));selL.setAttribute('visibility',x1-x0>60?'visible':'hidden')};
+  const selDone=(a,b)=>{endDrag();if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}};
+  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;selDone(drag,px(e))});
   ov.addEventListener('pointercancel',endDrag);
-  touchGestures(svg,ov,w,M.l,pw,e=>showAt(e),()=>{cross.setAttribute('visibility','hidden');$('#tip').style.display='none'});
+  touchGestures(svg,ov,w,M.l,pw,e=>showAt(e),()=>{cross.setAttribute('visibility','hidden');$('#tip').style.display='none'},{move:selMove,done:selDone,cancel:endDrag});
   const showAt=e=>{
     const xx=px(e);
-    if(drag!==null){const x0=Math.max(M.l,Math.min(drag,xx)),x1=Math.min(w-M.r,Math.max(drag,xx));sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible');
-      selL.setAttribute('x',(x0+x1)/2);selL.textContent=fmtHM(tAt(x0))+' – '+fmtHM(tAt(x1));selL.setAttribute('visibility',x1-x0>60?'visible':'hidden')}
+    if(drag!==null)selMove(drag,xx);
     const t=W.t0+(xx-M.l)/pw*(W.t1-W.t0);let i=bsearch(W.rows,t);if(i>0&&(i>=W.rows.length||t-W.rows[i-1].t<W.rows[i].t-t))i--;
     const r=W.rows[i];if(!r)return;const cx=x(r.t);cross.setAttribute('x1',cx);cross.setAttribute('x2',cx);cross.setAttribute('visibility','visible');
     const items=ser.map(q=>({q,v:q.pts[i]})).filter(o=>o.v!==null).sort((a,b)=>b.v-a.v);
@@ -616,26 +618,37 @@ function wheelZoom(){
 /* touch on a chart: one finger drags the time window left/right, two fingers
    pinch to zoom around the point between them, a tap calls onTap (shows values).
    Vertical swipes still scroll the page (touch-action: pan-y in the CSS). */
-function touchGestures(svg,ov,w,l,pw,onTap,onStart){
+function touchGestures(svg,ov,w,l,pw,onTap,onStart,selBox){
   // The svg element survives redraws (only its content is rebuilt), so the
   // listeners go on it once; each redraw just updates the geometry.
-  svg._tg={w,l,pw,onTap,onStart};if(svg._tgOn)return;svg._tgOn=true;
-  const P=new Map();let G=null,raf=0;
+  // Press and hold (HOLD_MS) without moving, then drag = select a span to zoom
+  // into, like click-and-drag with a mouse.
+  svg._tg={w,l,pw,onTap,onStart,selBox};if(svg._tgOn)return;svg._tgOn=true;
+  const P=new Map();let G=null,raf=0,holdT=0,selA=null;const HOLD_MS=450;
+  const stopHold=()=>{clearTimeout(holdT);holdT=0};
+  // once selecting, a vertical wobble must not scroll the page
+  svg.addEventListener('touchmove',e=>{if(selA!==null&&e.cancelable)e.preventDefault()},{passive:false});
+  svg.addEventListener('contextmenu',e=>{if(TOUCH)e.preventDefault()});
   const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(svg._tg.w/r.width)};
   const base=()=>{const [b0,b1]=bounds(),xs=[...P.values()];
     G={b0,b1,xs,d0:xs.length>1?Math.max(20,Math.abs(xs[0]-xs[1])):0,c0:xs.reduce((a,b)=>a+b,0)/xs.length,moved:G?G.moved:false,t:G?G.t:Date.now(),multi:G?G.multi:false}};
   const draw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})};
   svg.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;
     try{svg.setPointerCapture(e.pointerId)}catch(_){}P.set(e.pointerId,px(e));
-    if(P.size===1){G=null;if(svg._tg.onStart)svg._tg.onStart()}
-    if(P.size===2){S.zoomStack.push(S.win)}
-    base();if(P.size>1)G.multi=true});
+    if(P.size===1){G=null;selA=null;if(svg._tg.onStart)svg._tg.onStart()}
+    if(P.size===2){stopHold();if(selA!==null&&svg._tg.selBox)svg._tg.selBox.cancel();selA=null;S.zoomStack.push(S.win)}
+    base();if(P.size>1)G.multi=true;
+    if(P.size===1&&svg._tg.selBox){const x0=G.c0;holdT=setTimeout(()=>{holdT=0;
+      if(G&&!G.moved&&P.size===1){selA=x0;try{navigator.vibrate&&navigator.vibrate(15)}catch(_){}svg._tg.selBox.move(x0,x0+1)}},HOLD_MS)}});
   svg.addEventListener('pointermove',e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId)||!G)return;
     const {l,pw}=svg._tg;
-    P.set(e.pointerId,px(e));const xs=[...P.values()],span0=G.b1-G.b0,[F0,F1]=fullBounds();
+    P.set(e.pointerId,px(e));
+    if(selA!==null){svg._tg.selBox.move(selA,px(e));return}
+    const xs=[...P.values()],span0=G.b1-G.b0,[F0,F1]=fullBounds();
     const c=xs.reduce((a,b)=>a+b,0)/xs.length;
     if(Math.abs(c-G.c0)>6||(xs.length>1&&Math.abs(Math.abs(xs[0]-xs[1])-G.d0)>6))G.moved=true;
     if(!G.moved)return;
+    stopHold();
     if(xs.length===1){panTo(G.b0-(c-G.c0)/pw*span0);return}
     const d=Math.max(20,Math.abs(xs[0]-xs[1]));
     const tc=G.b0+(G.c0-l)/pw*span0;                       // time under the fingers at the start
@@ -643,7 +656,8 @@ function touchGestures(svg,ov,w,l,pw,onTap,onStart){
     if(span>=F1-F0){S.win=null;draw();return}
     let lo=tc-(c-l)/pw*span;lo=Math.max(F0,Math.min(F1-span,lo));
     S.win=[lo,lo+span];draw()});
-  const up=e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId))return;P.delete(e.pointerId);
+  const up=e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId))return;P.delete(e.pointerId);stopHold();
+    if(selA!==null&&!P.size){const a=selA;selA=null;G=null;if(e.type==='pointerup')svg._tg.selBox.done(a,px(e));else svg._tg.selBox.cancel();return}
     if(!P.size){const tap=G&&!G.moved&&!G.multi&&Date.now()-G.t<600&&e.type==='pointerup';G=null;
       if(tap&&svg._tg.onTap)svg._tg.onTap(e);else refresh();return}
     base()};                                                 // 2 -> 1 finger: carry on dragging from here
@@ -658,12 +672,12 @@ function addZoom(svg,ov,w,l,pw,top,ph,W){
   const tAt=v=>W.t0+(Math.max(l,Math.min(l+pw,v))-l)/pw*(W.t1-W.t0);
   const end=()=>{drag=null;sel.setAttribute('visibility','hidden')};
   ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
-  touchGestures(svg,ov,w,l,pw,null,null);
-  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;const a=drag,b=px(e);end();
-    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}});
+  const selMove=(a,xx)=>{const x0=Math.max(l,Math.min(a,xx)),x1=Math.min(l+pw,Math.max(a,xx));sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible')};
+  const selDone=(a,b)=>{end();if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}};
+  touchGestures(svg,ov,w,l,pw,null,null,{move:selMove,done:selDone,cancel:end});
+  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;selDone(drag,px(e))});
   ov.addEventListener('pointercancel',end);
-  ov.addEventListener('pointermove',e=>{if(drag===null)return;const xx=px(e),x0=Math.max(l,Math.min(drag,xx)),x1=Math.min(l+pw,Math.max(drag,xx));
-    sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible')});
+  ov.addEventListener('pointermove',e=>{if(drag===null)return;selMove(drag,px(e))});
   ov.addEventListener('dblclick',()=>{S.win=null;S.zoomStack=[];refresh()});
   ov.addEventListener('wheel',e=>{e.preventDefault();if(drag!==null||wheelPan(e,pw)||!e.deltaY)return;
     WZ.f*=Math.pow(e.deltaY<0?0.8:1.25,Math.min(3,Math.max(1,Math.abs(e.deltaY)/100)));WZ.tc=tAt(px(e));
@@ -923,7 +937,7 @@ function render(){
   const mNew=maroonAt(W.t1);if(mNew!==MAROON){const wasM=S.sel.size===MAROON.length&&MAROON.every(b=>S.sel.has(b));MAROON=mNew;if(wasM)S.sel=new Set(MAROON);buildUI()}
   const A=analyze(W);S.last={W,A};
   $('#backZoom').disabled=!S.zoomStack.length;$('#resetZoom').disabled=!S.win;
-  $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. ${TOUCH?'<b>Pinch</b> the chart to zoom, <b>drag with one finger</b> to move left/right, <b>tap</b> for the values; ← Back undoes a zoom.':'<b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.'}`;
+  $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. ${TOUCH?'<b>Pinch</b> the chart to zoom, <b>drag with one finger</b> to move left/right, <b>press and hold, then drag</b> to zoom into a span, <b>tap</b> for the values; ← Back undoes a zoom.':'<b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.'}`;
   drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);
   const items=diagnose(W,A);drawDiag(items);S.last.items=items;
 }
