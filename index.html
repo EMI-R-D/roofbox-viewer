@@ -1,0 +1,1061 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Security: the page may only talk to Supabase, loads nothing from elsewhere,
+     sends no referrer and asks search engines not to index it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Roof Box Log Viewer</title>
+<style>
+:root{
+  --bg:#f7f7f5; --panel:#ffffff; --ink:#1d2327; --muted:#5f6b73; --line:#d9dde0; --grid:#e8ebed;
+  --accent:#0b6fb8; --warn:#b45309; --warnbg:#fff4e0; --bad:#b42318; --badbg:#fde8e6; --ok:#157347; --okbg:#e6f4ec; --infobg:#eaf2fb;
+  --band:rgba(120,130,140,.16); --shadow:0 1px 2px rgba(0,0,0,.06);
+  --solar:#b86e00; --wind:#2f5fa8; --wxair:#4b5560;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+ :root:not([data-theme="light"]){
+  --bg:#14181b; --panel:#1c2125; --ink:#e6e9eb; --muted:#9aa6ad; --line:#333b41; --grid:#272e33;
+  --accent:#58a6e8; --warn:#f0b05a; --warnbg:#3a2c14; --bad:#ff8b80; --badbg:#3d1f1c; --ok:#6fcf97; --okbg:#173326; --infobg:#182a3b;
+  --band:rgba(160,170,180,.16); --shadow:none; color-scheme:dark;
+  --solar:#f2b14c; --wind:#7fb0f0; --wxair:#c3cbd1;
+ }
+}
+:root[data-theme="dark"]{
+  --bg:#14181b; --panel:#1c2125; --ink:#e6e9eb; --muted:#9aa6ad; --line:#333b41; --grid:#272e33;
+  --accent:#58a6e8; --warn:#f0b05a; --warnbg:#3a2c14; --bad:#ff8b80; --badbg:#3d1f1c; --ok:#6fcf97; --okbg:#173326; --infobg:#182a3b;
+  --band:rgba(160,170,180,.16); --shadow:none; color-scheme:dark;
+  --solar:#f2b14c; --wind:#7fb0f0; --wxair:#c3cbd1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:17px;margin:0;font-weight:650}
+.sub{color:var(--muted);font-size:12.5px}
+main{max-width:1280px;margin:0 auto;padding:12px 16px 40px;display:grid;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:var(--shadow)}
+.card h2{font-size:14px;margin:0 0 8px;font-weight:650}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.lbl{font-size:12px;color:var(--muted);margin-right:4px}
+button,select,input[type=number]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px 10px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{min-width:34px;padding:3px 7px;border-radius:14px;border:1.5px solid var(--line);background:var(--panel);font-size:12.5px;display:inline-flex;gap:5px;align-items:center;justify-content:center}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.chip.on{border-color:var(--ink);font-weight:650}
+.chip:not(.on){opacity:.55}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;color:var(--muted)}
+#drop.over{border-color:var(--accent);color:var(--accent)}
+#chartwrap{position:relative}
+#chart{touch-action:none;user-select:none;-webkit-user-select:none}
+#zoomInfo{margin:0 0 4px}
+.pan{display:flex;align-items:center;gap:4px;margin:6px 0 4px 12px}
+.pan button{padding:0 7px;height:20px;line-height:1;font-size:11px}
+.pan button:disabled{opacity:.35;cursor:default}
+.pantrack{position:relative;flex:1;height:16px;border-radius:8px;background:var(--grid);border:1px solid var(--line);cursor:pointer;touch-action:none}
+.pantrack:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panthumb{position:absolute;top:1px;bottom:1px;border-radius:7px;background:var(--accent);opacity:.75;cursor:grab;min-width:24px}
+.panthumb:hover,.panthumb.drag{opacity:1}
+.panthumb.drag{cursor:grabbing}
+.pan.off .panthumb{opacity:.25;cursor:default}
+.pan.off .pantrack{cursor:default}
+svg text{fill:var(--muted);font-size:11px}
+.tipbox{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:none;z-index:5;white-space:nowrap}
+.tipbox b{display:block;margin-bottom:3px}
+#tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:none;max-width:260px;z-index:5}
+#tip b{display:block;margin-bottom:3px}
+#tip div{display:flex;gap:6px;align-items:center;white-space:nowrap}
+#tip i{width:10px;height:3px;display:inline-block}
+#tip section{column-gap:16px}
+#tip section div{break-inside:avoid}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px}
+.legend span{cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.legend span.dim{opacity:.3}
+.legend svg{width:22px;height:8px;overflow:visible}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{cursor:pointer;color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel)}
+th:first-child,td:first-child{text-align:left}
+.tw{overflow:auto;max-height:420px}
+.pos{color:var(--bad)} .neg{color:var(--accent)}
+.diag{display:grid;gap:8px}
+.item{border-left:4px solid var(--line);padding:7px 10px;border-radius:0 8px 8px 0;background:var(--infobg)}
+.item.warn{border-color:var(--warn);background:var(--warnbg)}
+.item.bad{border-color:var(--bad);background:var(--badbg)}
+.item.ok{border-color:var(--ok);background:var(--okbg)}
+.item h3{margin:0 0 2px;font-size:13.5px}
+.item p{margin:2px 0;font-size:13px}
+.item ul{margin:3px 0 2px 18px;padding:0;font-size:13px}
+.bx{display:inline-block;padding:0 6px;border-radius:9px;background:var(--panel);border:1px solid var(--line);font-size:12px;margin:0 1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:900px){.two{grid-template-columns:1fr}}
+details summary{cursor:pointer;font-weight:600}
+.small{font-size:12px;color:var(--muted)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:7px 14px;border-radius:8px;display:none;z-index:9}
+#authCard form{display:grid;gap:8px;max-width:320px}
+#authCard input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+#authMsg{color:var(--bad)}
+/* keep every column inside the screen width (grid tracks would otherwise grow to their widest content) */
+main,#app{grid-template-columns:minmax(0,1fr)!important}
+.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{min-width:0}
+/* phones and tablets */
+@media (pointer:coarse){#chart{touch-action:pan-y}}
+@media (max-width:640px){
+  header{padding:8px 10px;gap:6px 10px}
+  h1{font-size:15px}
+  main{padding:8px 6px 30px;gap:8px}
+  .card{padding:10px 8px;border-radius:8px}
+  #tip{max-width:calc(100vw - 30px)!important;font-size:11px}
+  #tip section{column-count:2!important}
+  button,select{padding:6px 10px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Roof Box Log Viewer</h1>
+  <span class="sub" id="srcinfo">No data loaded</span>
+  <span class="sub" id="liveinfo"></span>
+  <span style="flex:1"></span>
+  <button id="earlierBtn" style="display:none" title="Load the 7 days before the oldest reading shown">Load earlier</button>
+  <button id="liveBtn" style="display:none" title="Fetch the newest readings now">Update now</button>
+  <span class="sub" id="who"></span>
+  <button id="outBtn" style="display:none">Sign out</button>
+  <button id="themeBtn" title="Switch light/dark">Theme</button>
+</header>
+<main>
+  <div class="card" id="authCard" style="display:none"><h2>Sign in to see the readings</h2>
+    <form id="authForm">
+      <input id="authEmail" type="email" autocomplete="username" placeholder="Email" required>
+      <input id="authPw" type="password" autocomplete="current-password" placeholder="Password" required>
+      <button type="submit">Sign in</button>
+      <div class="small" id="authMsg"></div>
+    </form>
+    <div class="small" style="margin-top:8px">Accounts are set up by the test lead; there is no self sign-up. You stay signed in on this device until you sign out.</div>
+  </div>
+  <div class="card" id="loader">
+    <div id="drop">Drop one or more GDL log CSV files here (v7+ files with an <code>rtc_time</code> column), plus a Tempest weather CSV if you have one, or
+      <button id="pick">choose files</button><input id="file" type="file" accept=".csv,text/csv" multiple hidden>
+      <div class="small" style="margin-top:6px">Files are merged by time, so you can add several downloads. Nothing is uploaded; it all stays in this page.</div>
+    </div>
+    <div class="small" id="loadmsg"></div>
+  </div>
+
+  <div id="app" style="display:none;gap:12px;grid-template-columns:1fr">
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <span class="lbl">Sensor</span>
+      <span class="chips" id="sensChips"></span>
+      <span class="lbl" style="margin-left:10px">View</span>
+      <span class="seg" id="modeSeg"><button data-m="abs" class="on">Temperature</button><button data-m="delta">Difference from group median</button></span>
+      <span class="lbl" style="margin-left:10px">Day</span>
+      <select id="daySel"></select>
+      <button id="dayBtn" title="Only 11:00 to 16:00 local logger time">11:00-16:00</button>
+      <button id="backZoom" title="Go back to the previous zoom level">← Back</button><button id="resetZoom">Reset zoom</button>
+    </div>
+    <div class="row" style="margin-bottom:6px">
+      <span class="lbl">Boxes</span>
+      <span id="presets" class="row" style="gap:6px"></span>
+    </div>
+    <div class="chips" id="boxChips"></div>
+  </div>
+
+  <div class="card">
+    <div class="row small" id="zoomInfo"></div>
+    <div id="chartwrap">
+      <svg id="chart" width="100%" height="380" role="img" aria-label="Temperature chart"></svg>
+      <div id="tip"></div>
+    </div>
+    <svg id="events" width="100%" height="34" role="img" aria-label="Events: reboots, gaps, error rows"></svg>
+    <div class="pan"></div>
+    <div class="small" id="evcap"></div>
+    <div class="legend" id="legend"></div>
+    <div class="small" style="margin-top:4px">Drag on the chart (or the sun and wind charts) to zoom, or use the mouse wheel (up = in, down = out); double-click to reset. When zoomed in, drag the scroll bar under the chart (or use its ◀ ▶ buttons, Shift + mouse wheel, or a sideways trackpad swipe) to move left and right at the same zoom. Click a legend entry to highlight it. Solid line = Plate, dashed = Air, dotted = Ceiling. Error readings (-127, 85, 0) are left out of the lines and shown in the strip below.</div>
+  </div>
+
+  <div class="card" id="wxCard" style="display:none"><h2>Weather (Tempest station, nearby building)</h2>
+    <div id="wxwrap" style="position:relative">
+      <svg id="wxSolar" width="100%" height="120" role="img" aria-label="Solar radiation chart"></svg>
+      <svg id="wxWind" width="100%" height="150" role="img" aria-label="Wind speed and direction chart"></svg>
+      <div id="wxTip" class="tipbox"></div>
+    </div>
+    <div class="pan"></div>
+    <div class="small" id="wxcap"></div>
+    <div class="small" style="margin-top:4px">Same time axis as the chart above. Arrows point the way the wind blows (downwind); "from" in the text is where it comes from. Rack faces: north end 325°, east side 55°, south end 145°, west side 235°.</div>
+  </div>
+
+  <div class="two">
+    <div class="card"><h2>Plate vs Air: do they agree about each box?</h2>
+      <svg id="scatter" width="100%" height="330"></svg>
+      <div class="small" id="scatcap"></div>
+    </div>
+    <div class="card"><h2>Battery and logger</h2>
+      <svg id="batt" width="100%" height="200"></svg>
+      <div class="small" id="battcap"></div>
+    </div>
+  </div>
+
+  <div class="card"><h2>Per-box numbers for the shown time window <span class="small">(click a heading to sort)</span></h2>
+    <div class="tw"><table id="stats"></table></div>
+    <div class="small" style="margin-top:4px">Differences (Δ) are the box minus the median of the selected boxes at the same moment, averaged over the window. Pick boxes that are meant to be alike (for example the 8 maroon ones) or the comparison means little.</div>
+  </div>
+
+  <div class="card"><h2>Possible reasons temperatures are off</h2>
+    <div class="row" style="margin-bottom:8px"><button id="copyBtn">Copy this summary for Claude</button><span class="small">Rule-based hints from the data in the window above, not proof. Rotating specimens between positions (Round B) is what separates position from specimen.</span></div>
+    <div class="diag" id="diag"></div>
+    <details style="margin-top:10px"><summary>General checklist of causes</summary>
+      <ul class="small">
+        <li><b>Position / exposure:</b> corner and end boxes see more wind and sky; boxes near the workshop roof or a shadow source get less sun; heat reflected from neighbouring roofs differs.</li>
+        <li><b>Build differences:</b> gap between sheet and box, sealing, insulation seating, plate sitting differently, sheet dusty or scratched, fasteners or foam compressed.</li>
+        <li><b>Sensor placement:</b> plate sensor not touching the plate (reads air), air sensor touching the wall or in direct sun, ceiling sensor not attached to the sheet (reads air).</li>
+        <li><b>Calibration:</b> DS18B20 tolerance is about ±0.5 °C (more near 50 °C+ for cheap clones). A constant offset that is also there at night is calibration; one that grows with sun is exposure or build.</li>
+        <li><b>Electrical:</b> -127 (no answer, CRC fail), 85.00 (power-on value, never converted), 0.00 (read before conversion) and loose connectors on a bus.</li>
+        <li><b>Time:</b> clock steps after a reboot, gaps, shadows late in the afternoon (before about 15:55 shadows were not an issue on 11-19/20).</li>
+      </ul></details>
+  </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script type="text/csv" id="embedded-csv"></script>
+<script type="application/json" id="live-config"></script>
+<script>
+"use strict";
+/* ---------- constants ---------- */
+const SENS=['Ceiling','Air','Plate'];           // index 0,1,2 = columns Roof,Air,Plate in the log
+const SENS_COL=['Roof','Air','Plate'];
+const DASH=['2 3','6 4',''];
+// Boxes with the single maroon sheet, by date (test_config/rack_changes.csv). Times are logger time.
+const MAROON_SETS=[
+ {from:0,boxes:[1,3,5,8,13,16,18,20]},
+ {from:Date.UTC(2026,10,26,10,30)/1000,boxes:[1,5,6,10,11,15,16,20],change:'2026-11-26 by 10:30: maroon covers moved 3→6, 8→10, 13→15, 18→11 (Test 3)'}];
+const maroonAt=t=>{let m=MAROON_SETS[0];for(const x of MAROON_SETS)if(t>=x.from)m=x;return m.boxes};
+let MAROON=MAROON_SETS[0].boxes;   // set for the end of the shown window, in render()
+const COLS=[[5,4,3,2,1],[6,7,8,9,10],[15,14,13,12,11],[16,17,18,19,20]];  // west to east, each north to south
+const POS={}; COLS.forEach((c,ci)=>c.forEach((b,ni)=>POS[b]={c:ci,n:ni}));
+const PRESETS=[
+ ['Maroon (8)',()=>MAROON],['All 20',Array.from({length:20},(_,i)=>i+1)],
+ ['West column',COLS[0]],['Column 2',COLS[1]],['Column 3',COLS[2]],['East column',COLS[3]],
+ ['North end',[5,6,15,16]],['South end',[1,10,11,20]],['Corners',[1,5,6,10,11,15,16,20]],['None',[]]];
+const GAP_S=900;
+/* time-axis step: the usual one for the span, wider when the chart is narrow (phones) so labels don't overlap */
+const tStep=(span,pw)=>{const base=span<1.5*3600?600:span<3*3600?1800:span<8*3600?3600:span<30*3600?7200:span<4*86400?21600:86400;
+  for(const st of [600,1800,3600,7200,10800,21600,43200,86400,172800,604800]){if(st<base)continue;const need=st>=86400?48:st>=21600?80:44;if(pw*st/span>=need)return st}return 604800};
+const $=s=>document.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme:dark)').matches};
+const boxColor=b=>`hsl(${Math.round(((b-1)*137.508)%360)} ${isDark()?70:68}% ${isDark()?64:42}%)`;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* Live mode: {url, key} of the Supabase project. Three sources, first wins:
+   1. filled in by view.py --live (local copies);
+   2. the link: ...#p=<project ref>&k=<publishable key> (the hosted copy). The part
+      after # never reaches the web server; it is saved on this device and then
+      removed from the address bar;
+   3. saved on this device by an earlier visit.
+   The publishable key only lets a visitor ask to sign in: the readings need an
+   account (cloud/supabase/04_signed_in_read.sql). Empty in the repo copy. */
+const CFG_KEY='roofbox.viewer.cfg',SESS_KEY='roofbox.viewer.session';
+const LIVE=(()=>{
+  const ok=c=>c&&/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(c.url)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(c.key)?{url:c.url,key:c.key}:null;
+  try{const t=document.getElementById('live-config').textContent.trim();if(t)return ok(JSON.parse(t))}catch(e){}
+  try{const h=new URLSearchParams(location.hash.slice(1));
+    if(h.get('p')&&h.get('k')){const c=ok({url:'https://'+h.get('p')+'.supabase.co',key:h.get('k')});
+      try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+      if(c){try{localStorage.setItem(CFG_KEY,JSON.stringify(c))}catch(e){}return c}}}catch(e){}
+  try{return ok(JSON.parse(localStorage.getItem(CFG_KEY)||'null'))}catch(e){return null}})();
+const LIVE_TZ_S=3*3600;   // logger clock = UTC+3; logger times are handled as if UTC (see parseT)
+
+/* ---------- state ---------- */
+const S={rows:[],wx:[],wxAir:true,files:[],sel:new Set(MAROON),sens:new Set([2,1]),mode:'abs',day:'all',win:null,hi:null,sortKey:'dP',sortDir:-1,last:null,zoomStack:[]};
+
+/* ---------- parsing ---------- */
+/* Times are logger local time (UTC+3), handled as if UTC so they print unchanged.
+   Accepts "2026-11-20 12:17:50" and Excel re-saves like "11/20/2026 12:17". */
+function parseT(s){
+  s=(s||'').trim();let m=s.match(/^(\d{4})-(\d\d)-(\d\d)[ T](\d{1,2}):(\d\d)(?::(\d\d))?/);
+  if(m)return Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0));
+  m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d\d)(?::(\d\d))?/);
+  if(m)return Date.UTC(+m[3],m[1]-1,+m[2],+m[4],+m[5],+(m[6]||0));
+  return NaN;
+}
+const num=s=>{if(s===undefined)return null;s=s.trim();if(s==='')return null;const x=parseFloat(s);return isNaN(x)?null:x};
+/* Weather from tools/weather/tempest.py: a "fetch" CSV (local_time, solar_w_m2, ...)
+   or log rows with "join" columns (wx_...). */
+function parseWeather(lines,h,ix,tcol,pre){
+  const k=n=>ix[pre+n];const out=[];
+  for(let i=1;i<lines.length;i++){const p=lines[i].split(',');const t=parseT(p[ix[tcol]]);if(isNaN(t))continue;
+    out.push({t:t/1000,air:num(p[k('air_temp_c')]),solar:num(p[k('solar_w_m2')]),wind:num(p[k('wind_avg_m_s')]),
+      gust:num(p[k('wind_gust_m_s')]),dir:num(p[k('wind_dir_deg')]),rain:num(p[k('rain_mm')])});}
+  return out;
+}
+function parseCSV(text,name){
+  const lines=text.split(/\r?\n/).filter(l=>l.trim()); if(lines.length<2) return {err:name+': empty file'};
+  const h=lines[0].split(',').map(s=>s.trim().replace(/^﻿/,'')), ix={}; h.forEach((c,i)=>ix[c]=i);
+  if(!('rtc_time' in ix)&&'local_time' in ix&&'solar_w_m2' in ix) return {rows:[],wx:parseWeather(lines,h,ix,'local_time','')};
+  if(!('rtc_time' in ix)) return {err:name+': no rtc_time column (firmware before v7), skipped'};
+  const wx='wx_solar_w_m2' in ix?parseWeather(lines,h,ix,'rtc_time','wx_'):[];
+  const rows=[]; let prev=null;
+  for(let k=1;k<lines.length;k++){
+    const p=lines[k].split(','); if(p.length<h.length-1) continue;
+    let t=parseT(p[ix.rtc_time]); if(isNaN(t)) continue;
+    const el=parseFloat(p[ix.elapsed_sec]); const v=new Float32Array(60);
+    for(let b=1;b<=20;b++)for(let s=0;s<3;s++){const j=ix[`B${b}_${SENS_COL[s]}`]; v[(b-1)*3+s]=j===undefined?NaN:parseFloat(p[j]);}
+    const fw=(p[ix.fw_version]||'').trim();
+    rows.push({t:t/1000,el,v,batt:parseFloat(p[ix.batt_v]),soc:parseFloat(p[ix.batt_soc_pct]),adc:ix.batt_v_adc!==undefined?parseFloat(p[ix.batt_v_adc]):NaN,err:parseInt(p[ix.error_flag])||0,fw,
+      boot:prev!==null&&(el<prev.el||(prev.fw&&fw&&prev.fw!=='cloud'&&fw!=='cloud'&&prev.fw!==fw))});   /* 'cloud' = row copied from Supabase (tools/cloudpull.py): no elapsed_sec */
+    prev=rows[rows.length-1];
+  }
+  return {rows,wx};
+}
+const bad=x=>!(x>-126)||x===85||x===0||x>125;   // NaN, -127, 85.00, 0.00, absurd
+const get=(r,b,s)=>{const x=r.v[(b-1)*3+s];return bad(x)?null:x};
+
+function ingest(list){   // list of {name,text}
+  const msgs=[]; let all=S.rows.slice(), wx=S.wx.slice();
+  for(const f of list){const r=parseCSV(f.text,f.name); if(r.err){msgs.push(r.err);continue;} all=all.concat(r.rows);
+    if(r.wx&&r.wx.length){wx=wx.concat(r.wx);}
+    S.files.push(f.name+' ('+(r.rows.length?r.rows.length+' rows':'')+(r.wx&&r.wx.length?(r.rows.length?', ':'')+r.wx.length+' weather rows':'')+')');}
+  all.sort((a,b)=>a.t-b.t);
+  const out=[]; for(const r of all){ if(out.length&&out[out.length-1].t===r.t) continue; out.push(r); }
+  wx.sort((a,b)=>a.t-b.t); S.wx=[]; for(const r of wx){ if(S.wx.length&&S.wx[S.wx.length-1].t===r.t) continue; S.wx.push(r); }
+  S.rows=out; $('#loadmsg').textContent=msgs.join('  ');
+  if(!out.length){ if(S.wx.length)$('#loadmsg').textContent=S.wx.length+' weather rows loaded. Now add a GDL log CSV.'; return; }
+  // gaps (not caused by reboot) are found at draw time
+  const days=[...new Set(out.map(r=>dayKey(r.t)))];
+  $('#daySel').innerHTML=dayOptions(days);
+  S.day=LIVE?'last24':days.length===1?days[0]:'all'; $('#daySel').value=S.day; S.win=null;
+  $('#srcinfo').textContent=out.length+' rows, '+fmtT(out[0].t)+' to '+fmtT(out[out.length-1].t)+' · '+S.files.length+' file(s)'+(S.wx.length?' · weather loaded':'');
+  $('#app').style.display='grid'; refresh();
+}
+const dayKey=t=>new Date(t*1000).toISOString().slice(0,10);
+const dayOptions=days=>(LIVE?'<option value="last24">Last 24 h</option>':'')+'<option value="all">All data</option>'+days.map(d=>`<option>${d}</option>`).join('');
+const fmtT=t=>new Date(t*1000).toISOString().slice(0,16).replace('T',' ');
+const fmtHM=t=>new Date(t*1000).toISOString().slice(11,16);
+const fmtDHM=t=>new Date(t*1000).toISOString().slice(5,16).replace('T',' ');
+
+/* ---------- helpers ---------- */
+const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+const sd=a=>{if(a.length<2)return null;const m=mean(a);return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1))};
+const quant=(a,q)=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(q*s.length))]};
+function pearson(x,y){const n=x.length;if(n<3)return null;const mx=mean(x),my=mean(y);let a=0,b=0,c=0;for(let i=0;i<n;i++){a+=(x[i]-mx)*(y[i]-my);b+=(x[i]-mx)**2;c+=(y[i]-my)**2}return b&&c?a/Math.sqrt(b*c):null}
+function ranks(a){const o=a.map((v,i)=>[v,i]).sort((p,q)=>p[0]-q[0]);const r=[];o.forEach((p,k)=>r[p[1]]=k);return r}
+const spearman=(x,y)=>x.length<3?null:pearson(ranks(x),ranks(y));
+function slope(x,y){const n=x.length;if(n<4)return null;const mx=mean(x),my=mean(y);let a=0,b=0;for(let i=0;i<n;i++){a+=(x[i]-mx)*(y[i]-my);b+=(x[i]-mx)**2}return b>1?a/b:null}
+const f1=x=>x===null||x===undefined||isNaN(x)?'–':x.toFixed(1);
+const sgn=x=>x===null||isNaN(x)?'–':(x>0?'+':'')+x.toFixed(1);
+const bxs=l=>l.map(b=>`<span class="bx">B${b}</span>`).join(' ');
+function bsearch(a,t){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m].t<t)lo=m+1;else hi=m}return lo}
+function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';setTimeout(()=>e.style.display='none',1800)}
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
+
+/* ---------- weather helpers ---------- */
+const COMPASS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const compass=d=>d===null||isNaN(d)?'–':COMPASS[Math.round(((d%360)+360)%360/22.5)%16];
+// Outward direction each rack face looks toward (docs/Test_Rack_Reference.md).
+const FACES=[['north end (5, 6, 15, 16)',325],['east side (16-20)',55],['south end (1, 10, 11, 20)',145],['west side (1-5)',235]];
+const angDiff=(a,b)=>{const d=Math.abs(((a-b)%360+360)%360);return d>180?360-d:d};
+// Face(s) the wind blows onto; two names when it comes in at an angle between them.
+function windFace(from){if(from===null)return null;const f=FACES.map(([n,a])=>({n,d:angDiff(from,a)})).sort((p,q)=>p.d-q.d);
+  return f[1].d-f[0].d<=20?{n:f[0].n+' and the '+f[1].n,d:f[0].d}:f[0]}
+function wxSlice(t0,t1){const i0=bsearch(S.wx,t0),i1=bsearch(S.wx,t1+1);return S.wx.slice(i0,i1)}
+function wxAt(t,maxDt=330){if(!S.wx.length)return null;let i=bsearch(S.wx,t);
+  const c=[S.wx[i-1],S.wx[i]].filter(Boolean).sort((a,b)=>Math.abs(a.t-t)-Math.abs(b.t-t))[0];return c&&Math.abs(c.t-t)<=maxDt?c:null}
+function vecWind(a){let x=0,y=0,n=0;a.forEach(r=>{if(r.dir===null||r.wind===null)return;x+=r.wind*Math.sin(r.dir*Math.PI/180);y+=r.wind*Math.cos(r.dir*Math.PI/180);n++});
+  if(!n||(!x&&!y))return null;return {dir:(Math.atan2(x,y)*180/Math.PI+360)%360,steady:Math.hypot(x,y)/n}}
+function wxSummary(W){const a=wxSlice(W.t0,W.t1);if(!a.length)return null;
+  const v=k=>a.map(r=>r[k]).filter(x=>x!==null);const vw=vecWind(a);const sol=v('solar'),air=v('air'),wn=v('wind'),gu=v('gust'),rn=v('rain');
+  return {n:a.length,solarMean:mean(sol),solarMax:sol.length?Math.max(...sol):null,airMean:mean(air),airMax:air.length?Math.max(...air):null,
+    windMean:mean(wn),gustMax:gu.length?Math.max(...gu):null,dir:vw?vw.dir:null,steadiness:vw&&mean(wn)?vw.steady/mean(wn):null,rain:rn.length?rn.reduce((x,y)=>x+y,0):null,face:windFace(vw?vw.dir:null)}}
+function wxText(s){if(!s)return '';
+  const f=s.face&&s.steadiness>=0.6?`, blowing onto the ${s.face.n}`:(s.steadiness!==null&&s.steadiness<0.6?', direction changing a lot':'');
+  return `Sun mean ${f1(s.solarMean)} W/m², peak ${f1(s.solarMax)}. Wind ${f1(s.windMean)} m/s from ${s.dir===null?'–':Math.round(s.dir)+'° ('+compass(s.dir)+')'}${f}; gusts to ${f1(s.gustMax)} m/s. Outside air ${f1(s.airMean)} °C (max ${f1(s.airMax)}). Rain ${s.rain?s.rain.toFixed(1)+' mm':'none'}.`}
+
+/* ---------- window ---------- */
+function bounds(){
+  const rows=S.rows; if(!rows.length) return [0,1];
+  let t0=rows[0].t,t1=rows[rows.length-1].t;
+  if(S.day==='last24'){t0=Math.max(t0,t1-86400);}
+  else if(S.day!=='all'){const d=Date.parse(S.day+'T00:00:00Z')/1000; t0=d;t1=d+86400;
+    const a=rows.filter(r=>r.t>=t0&&r.t<t1); if(a.length){t0=a[0].t;t1=a[a.length-1].t;}}
+  // a zoom/scroll window may reach outside the Day choice (scrolling back past
+  // the last 24 h), so it is only limited by the whole log
+  if(S.win){t0=Math.max(rows[0].t,S.win[0]);t1=Math.min(rows[rows.length-1].t,S.win[1]);}
+  if(t1<=t0)t1=t0+60; return [t0,t1];
+}
+function fullBounds(){const r=S.rows;return r.length?[r[0].t,r[r.length-1].t]:[0,1]}
+function inWin(){const [t0,t1]=bounds();const i0=bsearch(S.rows,t0),i1=bsearch(S.rows,t1+1);return {rows:S.rows.slice(i0,i1),t0,t1}}
+
+/* ---------- main analysis ---------- */
+function analyze(W){
+  const rows=W.rows, B=[...S.sel].sort((a,b)=>a-b);
+  const med=[[],[],[]];
+  for(let s=0;s<3;s++)rows.forEach((r,i)=>{const a=[];for(const b of B){const x=get(r,b,s);if(x!==null)a.push(x)}med[s][i]=a.length>=3?median(a):null});
+  const hotThr=(()=>{const m=med[2].filter(x=>x!==null);if(m.length<8)return 40;const hot=m.filter(x=>x>=40).length;return hot>=6?40:quant(m,.75)})();
+  const coolThr=32;
+  const res={B,boxes:{},hotThr,coolThr,n:rows.length,medP:med[2],med};
+  for(const b of B){
+    const o={b,pos:POS[b],bus:Math.floor((b-1)/5),n:0};
+    for(let s=0;s<3;s++){
+      const v=[],d=[],mx=[],my=[],dh=[],dc=[];let inv=0,n85=0,n127=0,n0=0;
+      rows.forEach((r,i)=>{const raw=r.v[(b-1)*3+s];
+        if(bad(raw)){inv++;if(raw===85)n85++;else if(raw===0)n0++;else n127++;return}
+        v.push(raw); const m=med[s][i]; if(m!==null){d.push(raw-m);mx.push(m);my.push(raw);
+          const mp=med[2][i]; if(mp!==null){ if(mp>=hotThr)dh.push(raw-m); else if(mp<coolThr)dc.push(raw-m);} }});
+      o['v'+s]=v;o['inv'+s]=inv;o['n85_'+s]=n85;o['n127_'+s]=n127;o['n0_'+s]=n0;
+      o['mean'+s]=mean(v);o['max'+s]=v.length?Math.max(...v):null;
+      o['d'+s]=mean(d);o['dh'+s]=dh.length>=6?mean(dh):null;o['dc'+s]=dc.length>=6?mean(dc):null;o['dn'+s]=d.length;
+      o['slope'+s]=slope(mx,my);
+      // spikes
+      let sp=0,flat=null;
+      if(s>0){let pv=null,pt=null;rows.forEach(r=>{const x=get(r,b,s);if(x!==null){if(pv!==null&&r.t-pt<400&&Math.abs(x-pv)>7)sp++;pv=x;pt=r.t}else{pv=null}});
+        const hv=[];rows.forEach((r,i)=>{if(med[2][i]!==null&&med[2][i]>=hotThr){const x=get(r,b,s);if(x!==null)hv.push(x)}});
+        if(hv.length>=8){const sdv=sd(hv);if(sdv!==null&&sdv<0.12)flat=sdv}}
+      o['spk'+s]=sp;o['flat'+s]=flat;
+    }
+    // plate-air and ceiling-air
+    const pa=[],ca=[],caHot=[];
+    rows.forEach((r,i)=>{const p=get(r,b,2),a=get(r,b,1),c=get(r,b,0);if(p!==null&&a!==null)pa.push(p-a);
+      if(c!==null&&a!==null){ca.push(c-a);if(med[2][i]!==null&&med[2][i]>=hotThr)caHot.push(c-a)}});
+    o.pa=mean(pa);o.ca=mean(ca);o.caHot=caHot.length>=6?mean(caHot):null;
+    // step change: first third vs last third of window of plate delta
+    const dd=[];rows.forEach((r,i)=>{const p=get(r,b,2);if(p!==null&&med[2][i]!==null&&med[2][i]>=25)dd.push(p-med[2][i])});
+    if(dd.length>=18){const k=Math.floor(dd.length/3);o.step=mean(dd.slice(-k))-mean(dd.slice(0,k))}else o.step=null;
+    o.n=o.v2.length; res.boxes[b]=o;
+  }
+  // bus dropouts: >=3 boxes of one bus all invalid on same row while others valid
+  const drops=[];
+  for(let bus=0;bus<4;bus++){let run=null;
+    rows.forEach(r=>{let cnt=0;for(let k=1;k<=5;k++){const b=bus*5+k;if(bad(r.v[(b-1)*3+1])&&bad(r.v[(b-1)*3+2]))cnt++}
+      let other=0;for(let b=1;b<=20;b++){if(Math.floor((b-1)/5)!==bus&&!bad(r.v[(b-1)*3+2]))other++}
+      const hit=cnt>=3&&other>=5;
+      if(hit){if(!run)run={bus,t0:r.t,t1:r.t,n:0};run.t1=r.t;run.n++}else if(run){drops.push(run);run=null}});
+    if(run)drops.push(run);}
+  res.drops=drops;
+  // events
+  res.boots=rows.filter(r=>r.boot).map(r=>r.t);
+  const dts=[];for(let i=1;i<rows.length;i++)dts.push(rows[i].t-rows[i-1].t);
+  res.cad=median(dts);res.gaps=[];
+  for(let i=1;i<rows.length;i++){const dt=rows[i].t-rows[i-1].t;if(dt>GAP_S&&!rows[i].boot)res.gaps.push([rows[i-1].t,rows[i].t])}
+  res.errRows=rows.filter(r=>{for(let k=0;k<60;k++)if(bad(r.v[k]))return r.err>0||true;return false}).map(r=>r.t);
+  return res;
+}
+
+/* ---------- series for the main chart ---------- */
+function buildSeries(W,A){
+  const out=[];const rows=W.rows;
+  for(const b of A.B)for(const s of [2,1,0]){ if(!S.sens.has(s))continue;
+    const pts=rows.map((r,i)=>{const x=get(r,b,s);if(x===null)return null;
+      if(S.mode==='delta'){const m=A.med[s][i];return m===null?null:x-m}return x});
+    out.push({b,s,pts,key:b+'-'+s});
+  }
+  return out;
+}
+
+/* ---------- drawing: main chart ---------- */
+let CH=null;
+function drawChart(W,A){
+  const svg=$('#chart');svg.innerHTML='';
+  const w=svg.clientWidth||900,h=380,M={l:46,r:12,t:22,b:26},pw=w-M.l-M.r,ph=h-M.t-M.b;
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  const ser=buildSeries(W,A);
+  // Tempest outside air, only in the Temperature view (a difference from the box median means nothing for it)
+  const wxa=(S.wxAir&&S.mode==='abs')?wxSlice(W.t0,W.t1).filter(r=>r.air!==null):[];
+  let lo=Infinity,hi=-Infinity;ser.forEach(q=>q.pts.forEach(y=>{if(y!==null){if(y<lo)lo=y;if(y>hi)hi=y}}));
+  wxa.forEach(r=>{if(r.air<lo)lo=r.air;if(r.air>hi)hi=r.air});
+  if(!isFinite(lo)){lo=0;hi=10}
+  if(S.mode==='delta'){const m=Math.max(Math.abs(lo),Math.abs(hi),1);lo=-m;hi=m}
+  const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;
+  const x=t=>M.l+(t-W.t0)/(W.t1-W.t0)*pw, y=v=>M.t+(1-(v-lo)/(hi-lo))*ph;
+  CH={W,A,x,y,M,pw,ph,ser,lo,hi,w,h};
+  // y grid
+  const step=(()=>{const r=(hi-lo)/6,p=10**Math.floor(Math.log10(r)),f=r/p;return (f<1.5?1:f<3.5?2:f<7.5?5:10)*p})();
+  for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step){const yy=y(v);el('line',{x1:M.l,x2:w-M.r,y1:yy,y2:yy,stroke:css('--grid')},svg);const t=el('text',{x:M.l-6,y:yy+3.5,'text-anchor':'end'},svg);t.textContent=(Math.abs(step)<1?v.toFixed(1):Math.round(v*10)/10);}
+  const ut=el('text',{x:M.l,y:12},svg);ut.textContent=S.mode==='delta'?'°C difference from median of selected boxes':'°C';
+  if(S.mode==='delta')el('line',{x1:M.l,x2:w-M.r,y1:y(0),y2:y(0),stroke:css('--muted'),'stroke-dasharray':'2 3'},svg);
+  // x grid: hours or days
+  const span=W.t1-W.t0, tstep=tStep(span,pw);
+  for(let t=Math.ceil(W.t0/tstep)*tstep;t<=W.t1;t+=tstep){const xx=x(t);el('line',{x1:xx,x2:xx,y1:M.t,y2:h-M.b,stroke:css('--grid')},svg);
+    const tx=el('text',{x:xx,y:h-8,'text-anchor':'middle'},svg);tx.textContent=tstep>=86400?fmtT(t).slice(5,10):(tstep>=21600?fmtDHM(t):fmtHM(t));}
+  // gap bands
+  A.gaps.forEach(g=>{const a=Math.max(x(g[0]),M.l),b=Math.min(x(g[1]),w-M.r);if(b>a)el('rect',{x:a,y:M.t,width:b-a,height:ph,fill:css('--band')},svg)});
+  // lines
+  const g=el('g',{},svg);CH.lines={};
+  ser.forEach(q=>{let d='',pen=false,pt=null;
+    q.pts.forEach((v,i)=>{const r=W.rows[i];if(v===null){pen=false;return}
+      if(pt!==null&&r.t-pt>GAP_S)pen=false; d+=(pen?'L':'M')+x(r.t).toFixed(1)+' '+y(v).toFixed(1);pen=true;pt=r.t});
+    const dim=S.hi!==null&&S.hi!==q.b;
+    const p=el('path',{d,fill:'none',stroke:boxColor(q.b),'stroke-width':S.hi===q.b?3:2,'stroke-dasharray':DASH[q.s],'stroke-linejoin':'round',opacity:dim?.12:1},g);
+    CH.lines[q.key]=p});
+  if(wxa.length){let d='',pt=null;wxa.forEach(r=>{d+=(pt!==null&&r.t-pt<=600?'L':'M')+x(r.t).toFixed(1)+' '+y(r.air).toFixed(1);pt=r.t});
+    el('path',{d,fill:'none',stroke:css('--wxair'),'stroke-width':2,'stroke-dasharray':'9 3 2 3','stroke-linejoin':'round',opacity:S.hi!==null?.35:.9},g);}
+  // overlay
+  const cross=el('line',{y1:M.t,y2:h-M.b,stroke:css('--muted'),'stroke-width':1,visibility:'hidden'},svg);
+  const ov=el('rect',{x:M.l,y:M.t,width:pw,height:ph,fill:'transparent',style:'cursor:crosshair'},svg);
+  const sel=el('rect',{y:M.t,height:ph,fill:'var(--accent)',opacity:.2,stroke:'var(--accent)','stroke-width':1,visibility:'hidden'},svg);
+  const selL=el('text',{y:M.t+12,'text-anchor':'middle',style:'fill:var(--ink);font-weight:600',visibility:'hidden'},svg);
+  let drag=null;const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(w/r.width)};
+  const tAt=v=>W.t0+(Math.max(M.l,Math.min(w-M.r,v))-M.l)/pw*(W.t1-W.t0);
+  const endDrag=()=>{drag=null;sel.setAttribute('visibility','hidden');selL.setAttribute('visibility','hidden')};
+  ov.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
+  ov.addEventListener('pointerup',e=>{if(drag===null)return;const a=drag,b=px(e);endDrag();
+    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}
+    else if(e.pointerType==='touch')showAt(e)});   // a tap shows the values there
+  ov.addEventListener('pointercancel',endDrag);
+  const showAt=e=>{
+    const xx=px(e);
+    if(drag!==null){const x0=Math.max(M.l,Math.min(drag,xx)),x1=Math.min(w-M.r,Math.max(drag,xx));sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible');
+      selL.setAttribute('x',(x0+x1)/2);selL.textContent=fmtHM(tAt(x0))+' – '+fmtHM(tAt(x1));selL.setAttribute('visibility',x1-x0>60?'visible':'hidden')}
+    const t=W.t0+(xx-M.l)/pw*(W.t1-W.t0);let i=bsearch(W.rows,t);if(i>0&&(i>=W.rows.length||t-W.rows[i-1].t<W.rows[i].t-t))i--;
+    const r=W.rows[i];if(!r)return;const cx=x(r.t);cross.setAttribute('x1',cx);cross.setAttribute('x2',cx);cross.setAttribute('visibility','visible');
+    const items=ser.map(q=>({q,v:q.pts[i]})).filter(o=>o.v!==null).sort((a,b)=>b.v-a.v);
+    const tip=$('#tip');let hh=`<b>${fmtT(r.t)}</b>`;
+    const wr0=wxAt(r.t);if(wr0)hh+=`<div class="small">Outside ${f1(wr0.air)} °C · sun ${wr0.solar===null?'–':Math.round(wr0.solar)} W/m² · wind ${f1(wr0.wind)} m/s from ${compass(wr0.dir)}</div>`;
+    // all values; more than 16 flow into extra columns (up to 4, i.e. 64 lines)
+    const nc=Math.min(4,Math.max(1,Math.ceil(items.length/16)));
+    hh+=`<section style="column-count:${nc}">`;
+    items.slice(0,64).forEach(o=>{hh+=`<div><i style="background:${boxColor(o.q.b)}"></i>B${o.q.b} ${SENS[o.q.s]} <span style="margin-left:auto;padding-left:10px">${S.mode==='delta'?sgn(o.v):o.v.toFixed(1)}</span></div>`});
+    hh+='</section>';
+    if(items.length>64)hh+=`<div class="small">+${items.length-64} more</div>`;if(!items.length)hh+='<div class="small">no valid readings</div>';
+    tip.style.maxWidth=nc>1?(nc*170+20)+'px':'';tip.innerHTML=hh;tip.style.display=drag!==null?'none':'block';
+    const wr=$('#chartwrap').getBoundingClientRect(),sr=svg.getBoundingClientRect();const left=(cx/w)*sr.width+14;
+    tip.style.left=Math.max(0,left+tip.offsetWidth>wr.width?left-tip.offsetWidth-28:left)+'px';tip.style.top='30px';};
+  ov.addEventListener('pointermove',showAt);
+  ov.addEventListener('pointerleave',e=>{if(e.pointerType==='touch')return;if(drag===null){cross.setAttribute('visibility','hidden');$('#tip').style.display='none'}});
+  ov.addEventListener('dblclick',()=>{S.win=null;S.zoomStack=[];refresh()});
+  // scroll wheel: up zooms in, down zooms out, around the time under the mouse
+  ov.addEventListener('wheel',e=>{e.preventDefault();if(drag!==null||wheelPan(e,pw)||!e.deltaY)return;
+    WZ.f*=Math.pow(e.deltaY<0?0.8:1.25,Math.min(3,Math.max(1,Math.abs(e.deltaY)/100)));WZ.tc=tAt(px(e));
+    if(!WZ.raf)WZ.raf=setTimeout(wheelZoom,40)},{passive:false});
+}
+/* Shift + wheel or a sideways trackpad swipe scrolls left/right at the same zoom */
+function wheelPan(e,pw){
+  const h=e.deltaX||(e.shiftKey?e.deltaY:0);
+  if(!h||!(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)))return false;
+  const [t0,t1]=bounds();panTo(t0+h/pw*(t1-t0));return true;
+}
+
+/* ---------- scroll bars under the charts: move the window, keep its width ----------
+   The bar spans the whole log (not only the Day choice), so in "last 24 h"
+   you can still scroll back to earlier days. */
+let panRaf=0;
+function panTo(lo){
+  const [F0,F1]=fullBounds(),[t0,t1]=bounds(),span=t1-t0;
+  if(span>=F1-F0)return;
+  lo=Math.max(F0,Math.min(F1-span,lo));
+  S.win=[lo,lo+span];
+  if(!panRaf)panRaf=requestAnimationFrame(()=>{panRaf=0;render()});
+}
+function panGeom(tr){
+  const [F0,F1]=fullBounds(),[t0,t1]=bounds(),full=F1-F0,span=t1-t0;
+  const tw=tr.clientWidth,thW=Math.min(tw,Math.max(24,span/full*tw));
+  return {F0,F1,t0,t1,span,tw,thW,free:Math.max(0,full-span)};
+}
+function initPan(box){
+  box.innerHTML='<button data-d="-1" title="Earlier (half a window)">◀</button><div class="pantrack" tabindex="0" title="Drag to move left/right at the same zoom"><div class="panthumb"></div></div><button data-d="1" title="Later (half a window)">▶</button>';
+  const tr=box.querySelector('.pantrack'),th=box.querySelector('.panthumb');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const [t0,t1]=bounds();panTo(t0+(+b.dataset.d)*(t1-t0)/2)});
+  let drag=null;
+  th.addEventListener('pointerdown',e=>{if(e.button!==0)return;const g=panGeom(tr);if(!g.free)return;
+    drag={x:e.clientX,lo:g.t0,g};th.classList.add('drag');try{th.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault();e.stopPropagation()});
+  th.addEventListener('pointermove',e=>{if(!drag)return;const g=drag.g,k=g.tw-g.thW;if(k<=0)return;
+    const sc=tr.getBoundingClientRect().width/tr.clientWidth||1;
+    panTo(drag.lo+(e.clientX-drag.x)/sc/k*g.free)});
+  const end=()=>{drag=null;th.classList.remove('drag')};
+  th.addEventListener('pointerup',end);th.addEventListener('pointercancel',end);
+  // click on the bar beside the thumb: jump one whole window that way
+  tr.addEventListener('pointerdown',e=>{if(e.target!==tr||e.button!==0)return;const [t0,t1]=bounds(),r=th.getBoundingClientRect();
+    panTo(t0+(e.clientX<r.left?-1:1)*(t1-t0))});
+  tr.addEventListener('keydown',e=>{const [t0,t1]=bounds(),s=t1-t0,[F0,F1]=fullBounds();
+    const m={ArrowLeft:t0-s*.1,ArrowRight:t0+s*.1,PageUp:t0-s,PageDown:t0+s,Home:F0,End:F1}[e.key];
+    if(m!==undefined){e.preventDefault();panTo(m)}});
+  tr.addEventListener('wheel',e=>{e.preventDefault();const [t0,t1]=bounds();panTo(t0+((e.deltaX||e.deltaY)>0?1:-1)*(t1-t0)*.1)},{passive:false});
+}
+function drawPan(){
+  document.querySelectorAll('.pan').forEach(box=>{
+    if(!box.firstChild)initPan(box);
+    const tr=box.querySelector('.pantrack'),th=box.querySelector('.panthumb'),g=panGeom(tr);
+    const left=g.free?(g.t0-g.F0)/g.free*(g.tw-g.thW):0;
+    th.style.left=left+'px';th.style.width=g.thW+'px';
+    box.classList.toggle('off',!g.free);
+    const [bl,br]=box.querySelectorAll('button');bl.disabled=!g.free||g.t0<=g.F0;br.disabled=!g.free||g.t1>=g.F1;
+    th.title=`${fmtDHM(g.t0)} to ${fmtDHM(g.t1)} of ${fmtDHM(g.F0)} to ${fmtDHM(g.F1)}`;
+  });
+}
+const WZ={f:1,tc:0,raf:0,last:0};
+function wheelZoom(){
+  const f=WZ.f,tc=WZ.tc;WZ.f=1;WZ.raf=0;
+  const [F0,F1]=fullBounds(),[t0,t1]=bounds();
+  let span=Math.max(1200,(t1-t0)*f);
+  const now=Date.now();if(now-WZ.last>800)S.zoomStack.push(S.win);WZ.last=now;   // one Back step per scroll gesture
+  if(span>=F1-F0){S.win=null;refresh();return}
+  let lo=tc-(tc-t0)*span/(t1-t0);lo=Math.max(F0,Math.min(F1-span,lo));
+  S.win=[lo,lo+span];refresh();
+}
+
+/* drag-to-zoom, mouse-wheel zoom and double-click reset for a chart strip that
+   shares the main chart's time axis (used by the sun and wind charts) */
+function addZoom(svg,ov,w,l,pw,top,ph,W){
+  const sel=el('rect',{y:top,height:ph,fill:'var(--accent)',opacity:.2,stroke:'var(--accent)','stroke-width':1,visibility:'hidden'},svg);
+  let drag=null;const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(w/r.width)};
+  const tAt=v=>W.t0+(Math.max(l,Math.min(l+pw,v))-l)/pw*(W.t1-W.t0);
+  const end=()=>{drag=null;sel.setAttribute('visibility','hidden')};
+  ov.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
+  ov.addEventListener('pointerup',e=>{if(drag===null)return;const a=drag,b=px(e);end();
+    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}});
+  ov.addEventListener('pointercancel',end);
+  ov.addEventListener('pointermove',e=>{if(drag===null)return;const xx=px(e),x0=Math.max(l,Math.min(drag,xx)),x1=Math.min(l+pw,Math.max(drag,xx));
+    sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible')});
+  ov.addEventListener('dblclick',()=>{S.win=null;S.zoomStack=[];refresh()});
+  ov.addEventListener('wheel',e=>{e.preventDefault();if(drag!==null||wheelPan(e,pw)||!e.deltaY)return;
+    WZ.f*=Math.pow(e.deltaY<0?0.8:1.25,Math.min(3,Math.max(1,Math.abs(e.deltaY)/100)));WZ.tc=tAt(px(e));
+    if(!WZ.raf)WZ.raf=setTimeout(wheelZoom,40)},{passive:false});
+}
+
+/* ---------- weather panel: sun and wind, same time axis as the main chart ---------- */
+function drawWeather(W){
+  const card=$('#wxCard');if(!S.wx.length){card.style.display='none';return}
+  card.style.display='block';
+  const a=wxSlice(W.t0,W.t1);const sv=$('#wxSolar'),wv=$('#wxWind');sv.innerHTML='';wv.innerHTML='';
+  if(!a.length){$('#wxcap').textContent='No weather data for this time window (the weather file covers '+fmtT(S.wx[0].t)+' to '+fmtT(S.wx[S.wx.length-1].t)+').';return}
+  const w=sv.clientWidth||900,M={l:46,r:12};const pw=w-M.l-M.r;
+  const x=t=>M.l+(t-W.t0)/(W.t1-W.t0)*pw;
+  const span=W.t1-W.t0,tstep=tStep(span,pw);
+  const lab=t=>tstep>=86400?fmtT(t).slice(5,10):(tstep>=21600?fmtDHM(t):fmtHM(t));
+  const pathOf=(fn,yf)=>{let d='',pt=null;a.forEach(r=>{const v=fn(r);if(v===null){pt=null;return}d+=(pt!==null&&r.t-pt<=600?'L':'M')+x(r.t).toFixed(1)+' '+yf(v).toFixed(1);pt=r.t});return d};
+  function frame(svg,h,top,bot,hi,unit,stepv){
+    svg.setAttribute('viewBox',`0 0 ${w} ${h}`);const y=v=>top+(1-v/hi)*(h-top-bot);
+    for(let v=0;v<=hi+1e-9;v+=stepv){el('line',{x1:M.l,x2:w-M.r,y1:y(v),y2:y(v),stroke:css('--grid')},svg);const t=el('text',{x:M.l-6,y:y(v)+3.5,'text-anchor':'end'},svg);t.textContent=Math.round(v)}
+    for(let t=Math.ceil(W.t0/tstep)*tstep;t<=W.t1;t+=tstep){el('line',{x1:x(t),x2:x(t),y1:top,y2:h-bot,stroke:css('--grid')},svg);const tx=el('text',{x:x(t),y:h-6,'text-anchor':'middle'},svg);tx.textContent=lab(t)}
+    const u=el('text',{x:M.l,y:11},svg);u.textContent=unit;return y}
+  // sun
+  const sMax=Math.max(1000,...a.map(r=>r.solar||0));const sh=120,sTop=16,sBot=20;
+  const ys=frame(sv,sh,sTop,sBot,Math.ceil(sMax/250)*250,'Sun (solar radiation, W/m²)',sMax>1000?500:250);
+  const sp=pathOf(r=>r.solar,ys);
+  if(sp){let area='';sp.split('M').filter(Boolean).forEach(seg=>{const pts=seg.split('L');const x0=pts[0].split(' ')[0],x1=pts[pts.length-1].split(' ')[0];area+=`M${x0} ${ys(0)}L${seg}L${x1} ${ys(0)}Z`});
+    el('path',{d:area,fill:css('--solar'),opacity:.18,stroke:'none'},sv);el('path',{d:sp,fill:'none',stroke:css('--solar'),'stroke-width':2,'stroke-linejoin':'round'},sv)}
+  // rain: small bars at the top of the sun strip
+  a.forEach(r=>{if(r.rain>0)el('rect',{x:x(r.t)-1.5,y:sTop,width:3,height:Math.min(20,4+r.rain*20),fill:css('--wind'),opacity:.8,rx:1},sv)});
+  // wind
+  const gMax=Math.max(4,...a.map(r=>Math.max(r.gust||0,r.wind||0)));const wh=150,wTop=34,wBot=20;
+  const yw=frame(wv,wh,wTop,wBot,Math.ceil(gMax/2)*2,'Wind (m/s): line = average, dotted = gusts; arrows = direction',gMax>12?4:2);
+  el('path',{d:pathOf(r=>r.gust,yw),fill:'none',stroke:css('--wind'),'stroke-width':1.3,'stroke-dasharray':'2 3',opacity:.8},wv);
+  el('path',{d:pathOf(r=>r.wind,yw),fill:'none',stroke:css('--wind'),'stroke-width':2,'stroke-linejoin':'round'},wv);
+  // direction arrows: one per bin, about every 34 px, vector-averaged
+  const nb=Math.max(1,Math.floor(pw/34)),bw=(W.t1-W.t0)/nb;
+  for(let k=0;k<nb;k++){const b0=W.t0+k*bw,seg=a.filter(r=>r.t>=b0&&r.t<b0+bw);const v=vecWind(seg);if(!v)continue;
+    const cx=x(b0+bw/2),cy=19,to=(v.dir+180)%360,len=v.steady<0.5?7:11;
+    const g=el('g',{transform:`translate(${cx.toFixed(1)} ${cy}) rotate(${to.toFixed(0)})`},wv);
+    el('path',{d:`M0 ${len} L0 ${-len+3}`,stroke:css('--wind'),'stroke-width':1.8,'stroke-linecap':'round'},g);
+    el('path',{d:`M-3.6 ${-len+5} L0 ${-len} L3.6 ${-len+5}`,fill:'none',stroke:css('--wind'),'stroke-width':1.8,'stroke-linejoin':'round','stroke-linecap':'round'},g);
+    const tt=el('title',{},g);tt.textContent=`${fmtHM(b0)}-${fmtHM(b0+bw)}: from ${Math.round(v.dir)}° (${compass(v.dir)})`;}
+  // hover: crosshair on both strips, one tooltip
+  const tip=$('#wxTip');
+  [[sv,sh,sTop,sBot],[wv,wh,wTop,wBot]].forEach(([svg,h,top,bot])=>{
+    svg._cross=el('line',{y1:top,y2:h-bot,stroke:css('--muted'),visibility:'hidden'},svg);
+    const ov=el('rect',{x:M.l,y:top,width:pw,height:h-top-bot,fill:'transparent',style:'cursor:crosshair'},svg);
+    addZoom(svg,ov,w,M.l,pw,top,h-top-bot,W);
+    ov.addEventListener('pointermove',e=>{const rc=svg.getBoundingClientRect(),xx=(e.clientX-rc.left)*(w/rc.width);const t=W.t0+(xx-M.l)/pw*(W.t1-W.t0);
+      const r=wxAt(t,600);if(!r)return;[sv,wv].forEach(s=>{s._cross.setAttribute('x1',x(r.t));s._cross.setAttribute('x2',x(r.t));s._cross.setAttribute('visibility','visible')});
+      tip.innerHTML=`<b>${fmtT(r.t)}</b>Sun ${r.solar===null?'–':Math.round(r.solar)} W/m²<br>Wind ${f1(r.wind)} m/s, gust ${f1(r.gust)}<br>From ${r.dir===null?'–':Math.round(r.dir)+'° ('+compass(r.dir)+')'}<br>Outside air ${f1(r.air)} °C${r.rain?'<br>Rain '+r.rain+' mm':''}`;
+      tip.style.display='block';const wr=$('#wxwrap').getBoundingClientRect();const left=x(r.t)/w*rc.width+14;
+      tip.style.left=(left+tip.offsetWidth>wr.width?left-tip.offsetWidth-28:left)+'px';tip.style.top=(rc.top-wr.top+8)+'px'});
+    ov.addEventListener('pointerleave',()=>{tip.style.display='none';[sv,wv].forEach(s=>s._cross.setAttribute('visibility','hidden'))});});
+  $('#wxcap').innerHTML='<b>This window:</b> '+wxText(wxSummary(W));
+}
+
+/* ---------- events strip ---------- */
+function drawEvents(W,A){
+  const svg=$('#events');svg.innerHTML='';const w=svg.clientWidth||900,{M,x}=CH||{};if(!CH)return;
+  svg.setAttribute('viewBox',`0 0 ${w} 34`);
+  const lane=(yy,label)=>{const t=el('text',{x:2,y:yy+4,'font-size':10},svg);t.textContent=label};
+  A.gaps.forEach(g=>{const a=Math.max(x(g[0]),M.l),b=Math.min(x(g[1]),w-M.r);if(b>a)el('rect',{x:a,y:2,width:b-a,height:9,fill:css('--muted'),opacity:.45},svg)});
+  A.errRows.forEach(t=>el('line',{x1:x(t),x2:x(t),y1:13,y2:21,stroke:css('--warn'),'stroke-width':1.3},svg));
+  A.boots.forEach(t=>{el('line',{x1:x(t),x2:x(t),y1:2,y2:32,stroke:css('--bad'),'stroke-width':2},svg)});
+  A.drops.forEach(d=>el('rect',{x:x(d.t0),y:23,width:Math.max(3,x(d.t1)-x(d.t0)),height:8,fill:css('--bad'),opacity:.55},svg));
+  const lb=el('text',{x:M.l,y:33,'font-size':10},svg);lb.textContent='';
+  $('#evcap').innerHTML=`Strip: <b style="color:var(--bad)">red line</b> reboot (${A.boots.length}) · <b style="color:var(--muted)">grey bar</b> gap over 15 min (${A.gaps.length}) · <b style="color:var(--warn)">orange tick</b> row with any error value (${A.errRows.length} of ${A.n}) · <b style="color:var(--bad)">red block</b> a whole bus dropped out (${A.drops.length}). Typical row spacing ${A.cad?Math.round(A.cad)+' s':'–'}.`;
+}
+
+/* ---------- legend ---------- */
+function drawLegend(A){
+  const L=$('#legend');L.innerHTML='';
+  A.B.forEach(b=>{const s=document.createElement('span');s.className=S.hi!==null&&S.hi!==b?'dim':'';s.innerHTML=`<svg viewBox="0 0 22 8"><line x1="0" x2="22" y1="4" y2="4" stroke="${boxColor(b)}" stroke-width="3"/></svg>Box ${b}`;
+    s.onclick=()=>{S.hi=S.hi===b?null:b;render()};L.appendChild(s)});
+  if(S.wx.length&&S.wxAir&&S.mode==='abs'){const s=document.createElement('span');s.title='Click to hide';
+    s.innerHTML=`<svg viewBox="0 0 22 8"><line x1="0" x2="22" y1="4" y2="4" stroke="${css('--wxair')}" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg>Outside air (Tempest)`;
+    s.onclick=()=>{S.wxAir=false;refresh()};L.appendChild(s)}
+}
+
+/* ---------- scatter: plate offset vs air offset ---------- */
+function drawScatter(A){
+  const svg=$('#scatter');svg.innerHTML='';const w=svg.clientWidth||440,h=330,M={l:44,r:14,t:14,b:36};svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  const pts=A.B.map(b=>A.boxes[b]).filter(o=>o.d1!==null&&o.d2!==null&&o.dn1>=6&&o.dn2>=6);
+  if(pts.length<3){const t=el('text',{x:w/2,y:h/2,'text-anchor':'middle'},svg);t.textContent='Pick at least 3 boxes with valid Plate and Air data';$('#scatcap').textContent='';return}
+  let m=Math.max(1,...pts.map(o=>Math.max(Math.abs(o.d1),Math.abs(o.d2))))*1.15;
+  const x=v=>M.l+(v+m)/(2*m)*(w-M.l-M.r),y=v=>M.t+(1-(v+m)/(2*m))*(h-M.t-M.b);
+  el('line',{x1:x(-m),x2:x(m),y1:y(0),y2:y(0),stroke:css('--grid')},svg);el('line',{x1:x(0),x2:x(0),y1:y(-m),y2:y(m),stroke:css('--grid')},svg);
+  el('line',{x1:x(-m),y1:y(-m),x2:x(m),y2:y(m),stroke:css('--muted'),'stroke-dasharray':'4 4'},svg);
+  const tk=Math.max(1,Math.round(m/3));for(let v=-Math.floor(m/tk)*tk;v<=m;v+=tk){let t=el('text',{x:x(v),y:h-20,'text-anchor':'middle'},svg);t.textContent=v;t=el('text',{x:M.l-6,y:y(v)+3.5,'text-anchor':'end'},svg);t.textContent=v}
+  let t=el('text',{x:(w+M.l)/2,y:h-4,'text-anchor':'middle'},svg);t.textContent='Air: box minus group median (°C)';
+  t=el('text',{x:12,y:(h)/2,'text-anchor':'middle',transform:`rotate(-90 12 ${h/2})`},svg);t.textContent='Plate: box minus group median (°C)';
+  pts.forEach(o=>{const c=el('circle',{cx:x(o.d1),cy:y(o.d2),r:6,fill:boxColor(o.b),stroke:css('--panel'),'stroke-width':1.5},svg);
+    const tt=el('title',{},c);tt.textContent=`Box ${o.b}: Air ${sgn(o.d1)}, Plate ${sgn(o.d2)} °C`;
+    const l=el('text',{x:x(o.d1)+8,y:y(o.d2)+4,'font-size':11,style:'fill:var(--ink)'},svg);l.textContent=o.b});
+  const X=pts.map(o=>o.d1),Y=pts.map(o=>o.d2);
+  const r=pearson(X,Y),rs=spearman(X,Y);const sg=pts.filter(o=>Math.abs(o.d1)>=1&&Math.abs(o.d2)>=1);const agree=sg.filter(o=>Math.sign(o.d1)===Math.sign(o.d2)).length;
+  $('#scatcap').innerHTML=`Points on the dashed line mean Plate and Air agree. Correlation r = <b>${r===null?'–':r.toFixed(2)}</b>, rank agreement ${rs===null?'–':rs.toFixed(2)}${sg.length?`, same direction for ${agree} of ${sg.length} boxes that are off by 1 °C or more`:''}. Above the line = Plate is relatively warmer than that box's Air; below = Plate relatively cooler.`;
+}
+
+/* ---------- battery ---------- */
+function drawBatt(W){
+  const svg=$('#batt');svg.innerHTML='';const w=svg.clientWidth||440,h=200,M={l:40,r:36,t:14,b:24};svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  const rows=W.rows.filter(r=>r.batt>2&&r.batt<5);if(rows.length<2){$('#battcap').textContent='No battery data in this window';return}
+  let lo=Math.min(...rows.map(r=>r.batt)),hi=Math.max(...rows.map(r=>r.batt));const p=Math.max(.03,(hi-lo)*.1);lo-=p;hi+=p;
+  const x=t=>M.l+(t-W.t0)/(W.t1-W.t0)*(w-M.l-M.r),y=v=>M.t+(1-(v-lo)/(hi-lo))*(h-M.t-M.b);
+  for(let i=0;i<=3;i++){const v=lo+(hi-lo)*i/3,yy=y(v);el('line',{x1:M.l,x2:w-M.r,y1:yy,y2:yy,stroke:css('--grid')},svg);const t=el('text',{x:M.l-5,y:yy+3.5,'text-anchor':'end'},svg);t.textContent=v.toFixed(2)}
+  const path=(fn)=>{let d='';rows.forEach((r,i)=>{const v=fn(r);if(v===null||isNaN(v))return;d+=(d?'L':'M')+x(r.t).toFixed(1)+' '+y(v).toFixed(1)});return d};
+  el('path',{d:path(r=>r.batt),fill:'none',stroke:css('--accent'),'stroke-width':2},svg);
+  if(rows.some(r=>!isNaN(r.adc)&&r.adc>2))el('path',{d:path(r=>r.adc>2?r.adc:null),fill:'none',stroke:css('--muted'),'stroke-width':1.5,'stroke-dasharray':'4 3'},svg);
+  const span=W.t1-W.t0,ts=span<3*3600?1800:span<8*3600?3600:span<30*3600?7200:span<4*86400?21600:86400;
+  for(let t=Math.ceil(W.t0/ts)*ts;t<=W.t1;t+=ts){const tx=el('text',{x:x(t),y:h-6,'text-anchor':'middle'},svg);tx.textContent=ts>=86400?fmtT(t).slice(5,10):(ts>=21600?fmtDHM(t):fmtHM(t))}
+  const first=rows[0],last=rows[rows.length-1];
+  const hrs=(last.t-first.t)/3600;
+  $('#battcap').innerHTML=`Battery ${first.batt.toFixed(2)} V → ${last.batt.toFixed(2)} V over ${hrs.toFixed(1)} h (${hrs>0?(((last.batt-first.batt)/hrs)*1000).toFixed(0):'–'} mV/h), gauge ${isNaN(first.soc)?'–':first.soc}% → ${isNaN(last.soc)?'–':last.soc}%. Line: battery volts; dashed: direct ADC reading (v12+).`;
+}
+
+/* ---------- table ---------- */
+const COLDEFS=[['b','Box'],['dP','ΔPlate'],['dA','ΔAir'],['dC','ΔCeiling'],['mP','Plate mean'],['xP','Plate peak'],['mA','Air mean'],['xA','Air peak'],['mC','Ceil. mean'],['xC','Ceil. peak'],['pa','Plate−Air'],['caH','Ceil.−Air (hot)'],['sP','Plate slope'],['err','Bad rows P/A/C']];
+function drawStats(A){
+  const rows=A.B.map(b=>{const o=A.boxes[b];return {b,dP:o.d2,dA:o.d1,dC:o.d0,mP:o.mean2,xP:o.max2,mA:o.mean1,xA:o.max1,mC:o.mean0,xC:o.max0,pa:o.pa,caH:o.caHot,sP:o.slope2,err:o.inv2+o.inv1+o.inv0,errTxt:`${o.inv2}/${o.inv1}/${o.inv0}`}});
+  rows.sort((a,b)=>{const x=a[S.sortKey],y=b[S.sortKey];if(x===null||isNaN(x))return 1;if(y===null||isNaN(y))return -1;return (x-y)*S.sortDir});
+  const T=$('#stats');
+  const cls=v=>v===null||isNaN(v)?'':(v>1.5?'pos':v<-1.5?'neg':'');
+  T.innerHTML='<thead><tr>'+COLDEFS.map(([k,n])=>`<th data-k="${k}">${n}${S.sortKey===k?(S.sortDir>0?' ▲':' ▼'):''}</th>`).join('')+'</tr></thead><tbody>'+
+   rows.map(r=>`<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${boxColor(r.b)};margin-right:6px"></i>B${r.b}${MAROON.includes(r.b)?'':' <span class="small">(not maroon)</span>'}</td>
+   <td class="${cls(r.dP)}">${sgn(r.dP)}</td><td class="${cls(r.dA)}">${sgn(r.dA)}</td><td class="${cls(r.dC)}">${sgn(r.dC)}</td>
+   <td>${f1(r.mP)}</td><td>${f1(r.xP)}</td><td>${f1(r.mA)}</td><td>${f1(r.xA)}</td><td>${f1(r.mC)}</td><td>${f1(r.xC)}</td>
+   <td>${sgn(r.pa)}</td><td>${sgn(r.caH)}</td><td>${r.sP===null?'–':r.sP.toFixed(2)}</td><td>${r.errTxt}</td></tr>`).join('')+'</tbody>';
+  T.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(S.sortKey===k)S.sortDir*=-1;else{S.sortKey=k;S.sortDir=k==='b'?1:-1}drawStats(A)});
+}
+
+/* ---------- diagnostics ---------- */
+function diagnose(W,A){
+  const items=[];const add=(level,title,html)=>items.push({level,title,html});
+  const B=A.B, bx=A.boxes;
+  if(B.length<4){add('info','Choose more boxes','Pick at least 4 boxes that are meant to be alike (for example the 8 maroon ones). Differences are measured against the median of the selection.');return items}
+  const span=(W.t1-W.t0)/3600;
+  const wsum=wxSummary(W);
+  if(wsum){let cl='';const sol=wxSlice(W.t0,W.t1).filter(r=>r.solar!==null&&r.t%86400>=10*3600&&r.t%86400<=15*3600).map(r=>r.solar);
+    if(sol.length>=30){const lowF=sol.filter(v=>v<400).length/sol.length;if(lowF>0.25)cl=` <b>Cloudy:</b> the sun was under 400 W/m² for ${Math.round(lowF*100)}% of 10:00-15:00 in this window, so box differences are smaller and less reliable than on a clear day.`}
+    if(wsum.rain)cl+=` <b>Rain</b> (${wsum.rain.toFixed(1)} mm) in this window: wet sheets cool by evaporation.`;
+    add(cl?'warn':'info','Weather in this window (Tempest)',wxText(wsum)+cl);}
+  MAROON_SETS.forEach(m=>{if(m.change&&m.from>W.t0&&m.from<W.t1)add('warn','Rack layout changed in this window',`${m.change}. Offsets mix two layouts here; pick a window before or after the change. The "Maroon (8)" preset uses the layout at the end of the window.`)});
+  const okB=B.filter(b=>bx[b].n>=12&&bx[b].dn2>=12);
+  if(span<1.5||A.n<12)add('warn','Short window',`Only ${A.n} rows (${span.toFixed(1)} h) are shown. Differences from sun exposure need several hours of daylight; zoom out or pick a day.`);
+  const hotN=A.med[2].filter(x=>x!==null&&x>=A.hotThr).length;
+  if(hotN<6)add('info','Little hot data in this window',`Fewer than 6 rows have a median Plate above ${A.hotThr.toFixed(0)} °C, so the hot-versus-cool checks (calibration vs exposure) are skipped or weak. Choose an afternoon.`);
+  // thresholds from spread
+  const dPs=okB.map(b=>bx[b].d2).filter(x=>x!==null);
+  const spread=dPs.length?Math.max(...dPs)-Math.min(...dPs):null;
+  if(spread!==null) add(spread>=3?'warn':'ok','Spread between boxes',`Mean Plate difference between the warmest and coolest selected box is <b>${spread.toFixed(1)} °C</b> over this window`+(spread>=3?': well beyond sensor tolerance (about ±0.5 °C), so something differs by box (position, build or sensor placement).':'; close to sensor tolerance, so the boxes are behaving alike.'));
+  // 1. plate/air disagreement
+  const dis=[];
+  okB.forEach(b=>{const o=bx[b];if(o.d1===null||o.d2===null)return;const diff=o.d2-o.d1;if(Math.abs(diff)>=2)dis.push({b,diff,dP:o.d2,dA:o.d1})});
+  if(dis.length){
+    let h='<p>For these boxes Plate and Air do not agree about how the box compares with the others (Plate offset minus Air offset is 2 °C or more):</p><ul>';
+    dis.sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).forEach(d=>{
+      const why=d.diff>0?
+        'Plate runs warmer than the box\'s Air suggests. Possible: the Air sensor is shaded, touching a cool wall, or sits in a draught/vent; the plate sits closer to the hot sheet (or the sheet is touching it); the plate sensor is stuck to hot metal while Air is not.':
+        'Plate runs cooler than the box\'s Air suggests. Possible: the Plate sensor is not touching the plate (it reads air, or air near the floor); the plate is shaded or has a different mass/finish; the Air sensor is in direct sun or near a hot surface; the Air sensor touches the sheet or ceiling.';
+      h+=`<li><span class="bx">B${d.b}</span> Plate ${sgn(d.dP)}, Air ${sgn(d.dA)} °C (gap ${sgn(d.diff)}). ${why}</li>`});
+    add('warn','Plate and Air disagree',h+'</ul>');
+  } else if(okB.length>=4) add('ok','Plate and Air agree','For every selected box the Plate offset and Air offset from the group are within 2 °C of each other, so a box that is warm or cool is that way in both sensors (points in the scatter lie near the dashed line).');
+  // 2. box level offsets
+  const bigBoth=okB.filter(b=>{const o=bx[b];return o.d1!==null&&o.d2!==null&&Math.abs(o.d2)>=2&&Math.abs(o.d1)>=2&&Math.sign(o.d1)===Math.sign(o.d2)&&Math.abs(o.d2-o.d1)<2});
+  if(bigBoth.length){
+    let h='<p>Plate and Air are both off in the same direction, so the whole box differs (not just one sensor):</p><ul>';
+    bigBoth.sort((a,b)=>bx[b].d2-bx[a].d2).forEach(b=>{const o=bx[b],warm=o.d2>0;const P=o.pos;
+      const where=`${P.n===0||P.n===4?'end of the rack':'middle of the rack'}${(P.c===0||P.c===3)?', outer column':', inner column'}`;
+      let txt=warm?`warmer by ${o.d2.toFixed(1)} °C. Possible: less airflow or more shelter, reflected heat, a closed gap between sheet and box, a darker or cleaner sheet, more sun on this spot.`:`cooler by ${(-o.d2).toFixed(1)} °C. Possible: more wind exposure, early shade, a gap or leak letting outside air in, a paler/dustier sheet, sheet lifted off the box.`;
+      let cc='';if(o.dc2!==null&&o.dh2!==null){const dc=o.dc2,dh=o.dh2;
+        if(Math.abs(dc)<0.8&&Math.abs(dh)>=2)cc=' The offset is small when the box is cool and large when hot, so it comes from sun/wind exposure or build (heat gain), not from sensor calibration.';
+        else if(Math.abs(dc)>=1.5&&Math.abs(dh-dc)<1.5)cc=' The same offset is there when cool, so it looks like a calibration or fixed offset (sensor tolerance, a different sensor batch), not exposure.';}
+      let sl=o.slope2!==null&&Math.abs(o.d2)>=2?(o.slope2<0.85?` Its Plate rises only ${(o.slope2*100).toFixed(0)}% as much as the group median does (damped: shaded, windier, or better ventilated).`:o.slope2>1.15?` Its Plate rises ${(o.slope2*100).toFixed(0)}% as much as the group median does (amplified: more sun or less ventilation).`:''):'';
+      h+=`<li><span class="bx">B${b}</span> (${where}) ${txt}${cc}${sl}</li>`});
+    add('warn','Whole-box differences',h+'</ul>');
+  }
+  // 3. rack gradient
+  const gp=okB.filter(b=>bx[b].d2!==null);
+  if(gp.length>=5){const nx=gp.map(b=>bx[b].pos.n),cx=gp.map(b=>bx[b].pos.c),dp=gp.map(b=>bx[b].d2);
+    const rn=pearson(nx,dp),rc=pearson(cx,dp),sn=slope(nx,dp),sc=slope(cx,dp);
+    const nVar=new Set(nx).size>1,cVar=new Set(cx).size>1;
+    const txt=[];
+    if(nVar&&rn!==null&&Math.abs(rn)>=0.6&&Math.abs(sn)*4>=2)txt.push(`along the rack (north to south) the Plate offset changes by about ${sgn(sn*4)} °C end to end (r = ${rn.toFixed(2)}): ${sn<0?'north end warmer, south end cooler':'south end warmer, north end cooler'}`);
+    if(cVar&&rc!==null&&Math.abs(rc)>=0.6&&Math.abs(sc)*3>=2)txt.push(`across the rack (west to east) it changes by about ${sgn(sc*3)} °C (r = ${rc.toFixed(2)}): ${sc<0?'west side warmer':'east side warmer'}`);
+    const ws=wxSummary(W);
+    const wtxt=!ws?' Load the Tempest weather for these hours (tools/weather/tempest.py) to compare with wind and sun.':
+      (ws.face&&ws.steadiness>=0.6&&ws.windMean>=1.5?` Tempest: wind ${f1(ws.windMean)} m/s from ${Math.round(ws.dir)}° (${compass(ws.dir)}), so it reaches the <b>${ws.face.n}</b> first. If the boxes there are the cool ones, a breeze cooling the first boxes it meets fits.`:
+       ` Tempest: wind ${f1(ws.windMean)} m/s${ws.steadiness!==null&&ws.steadiness<0.6?', changing direction':''}, so wind is a weaker explanation for this window.`);
+    if(txt.length)add('warn','Pattern with position on the rack','Box differences follow rack position: '+txt.join('; ')+'. A trend like this points to the site (wind direction, shade from nearby roofs/trees, heat reflected from the workshop roof, afternoon sun angle) rather than the specimens. Rotating specimens (Round B) will confirm it.'+wtxt);
+    else if(spread!==null&&spread>=3)add('info','No clear position pattern',`The differences are not a simple north-south or west-east trend (r north-south ${rn===null?'–':rn.toFixed(2)}, west-east ${rc===null?'–':rc.toFixed(2)}). That makes build or sensor placement of individual boxes more likely than a site-wide effect.`);
+  }
+  // 4. changes during window
+  const stp=okB.filter(b=>bx[b].step!==null&&Math.abs(bx[b].step)>=3);
+  if(stp.length)add('warn','Offset changed during this window',`The Plate offset of ${bxs(stp)} is ${stp.map(b=>sgn(bx[b].step)).join(', ')} °C different between the first and last third of the window. Something changed: a box was opened or re-seated, a sensor moved, shade arrived, or the wind changed. Zoom into the change and ask what was done at that time.`);
+  // 5. ceiling
+  const cdone=B.filter(b=>bx[b].caHot!==null);
+  if(cdone.length){const lowC=cdone.filter(b=>bx[b].caHot<1.5);
+    if(lowC.length)add('info','Ceiling sensors that read like air',`In the hottest part of the window Ceiling − Air is under 1.5 °C for ${bxs(lowC)}. A sensor stuck to the sun-heated sheet normally reads several degrees above Air and swings quickly with the sun, so these are probably not attached (or have come loose). Check that the Ceiling sensor touches the underside of the sheet. This is not a temperature problem of the roof; do not compare Ceiling data for these boxes.`);
+    const hiC=cdone.filter(b=>bx[b].caHot>=4);
+    if(hiC.length)add('ok','Ceiling sensors that look attached',`${bxs(hiC)} show Ceiling clearly above Air when hot (${hiC.map(b=>sgn(bx[b].caHot)).join(', ')} °C), as expected for a sensor on the sheet.`);}
+  // 6. electrical / sensor faults
+  const fm={};
+  B.forEach(b=>{const o=bx[b];for(let s=0;s<3;s++){const issues=[];
+    if(o['n127_'+s])issues.push(o['n127_'+s]+'× -127');if(o['n85_'+s])issues.push(o['n85_'+s]+'× 85.00');if(o['n0_'+s])issues.push(o['n0_'+s]+'× 0.00');
+    if(o['spk'+s])issues.push(o['spk'+s]+' jump(s) over 7 °C in one step');if(o['flat'+s]!==null&&o['flat'+s]!==undefined)issues.push('flat-lined when hot (SD '+o['flat'+s].toFixed(2)+')');
+    if(issues.length){const k=SENS[s]+': '+issues.join(', ');(fm[k]=fm[k]||[]).push(b)}}});
+  const f=Object.entries(fm).sort((a,b)=>b[1].length-a[1].length).map(([k,l])=>`<li>${bxs(l)} ${k}</li>`);
+  if(A.drops.length){const bus=[...new Set(A.drops.map(d=>d.bus))];
+    add('bad','Whole-bus dropouts',`${A.drops.length} event(s) where at least 3 boxes of one bus lost all sensors together, while other buses read: ${A.drops.map(d=>`bus ${d.bus*5+1}-${d.bus*5+5} at ${fmtHM(d.t0)}${d.t1>d.t0?'-'+fmtHM(d.t1):''}`).join('; ')}. That points at the shared connector, ground or 3.3 V wiring for that bus (or someone moving the box), not at individual sensors. Bus 11-15 connectors were marginal before.`)}
+  if(f.length)add('warn','Sensor and reading problems',`<p>Error values are removed from the lines but counted here (a few at a restart or when a box was unplugged are normal):</p><ul>${f.join('')}</ul><p class="small">-127 = no answer or CRC failure (unplugged, no power, loose ground). 85.00 = power-on value, never converted (supply dipped or sensor lost power). 0.00 = read before conversion. A flat line when it should rise with the sun means a dead or stuck sensor.</p>`);
+  else add('ok','No error readings','No -127, 85.00 or 0.00 values and no big jumps for the selected boxes in this window.');
+  // 7. logger
+  const lg=[];if(A.boots.length)lg.push(`${A.boots.length} reboot(s) at ${A.boots.slice(0,6).map(fmtHM).join(', ')}${A.boots.length>6?' …':''}: expect a fresh start-up reading (and sensors settling) right after each.`);
+  if(A.gaps.length)lg.push(`${A.gaps.length} gap(s) over 15 min: ${A.gaps.slice(0,4).map(g=>fmtDHM(g[0])+' to '+fmtDHM(g[1])).join('; ')}${A.gaps.length>4?' …':''}. Gaps hide the afternoon peak; do not compare windows with different coverage.`);
+  if(lg.length)add('info','Logger notes','<ul>'+lg.map(x=>`<li>${x}</li>`).join('')+'</ul>');
+  // 8. non-maroon in selection
+  const odd=B.filter(b=>!MAROON.includes(b));
+  if(odd.length&&odd.length<B.length)add('info','Mixed roof types selected',`${bxs(odd)} do not have the maroon roof. Differences against them reflect roof type, so the median and the offsets above mix two kinds of box. Use the "Maroon (8)" preset for a like-for-like check.`);
+  return items;
+}
+function drawDiag(items){
+  $('#diag').innerHTML=items.map(i=>`<div class="item ${i.level}"><h3>${i.title}</h3>${i.html.startsWith('<')?i.html:'<p>'+i.html+'</p>'}</div>`).join('');
+}
+function summaryText(W,A,items){
+  const L=[];L.push('# Roof box log summary');
+  L.push(`Window: ${fmtT(W.t0)} to ${fmtT(W.t1)} (logger time), ${A.n} rows. Boxes: ${A.B.join(', ')}. Median reference = median of selected boxes.`);
+  L.push('');L.push('| Box | dPlate | dAir | dCeil | Plate mean | Plate peak | Air mean | Air peak | Plate-Air | Ceil-Air hot | bad P/A/C |');L.push('|---|---|---|---|---|---|---|---|---|---|---|');
+  A.B.forEach(b=>{const o=A.boxes[b];L.push(`| B${b} | ${sgn(o.d2)} | ${sgn(o.d1)} | ${sgn(o.d0)} | ${f1(o.mean2)} | ${f1(o.max2)} | ${f1(o.mean1)} | ${f1(o.max1)} | ${sgn(o.pa)} | ${sgn(o.caHot)} | ${o.inv2}/${o.inv1}/${o.inv0} |`)});
+  L.push('');L.push('## Automatic hints');
+  const tmp=document.createElement('div');items.forEach(i=>{tmp.innerHTML=i.html;L.push(`- **${i.title}**: ${tmp.textContent.replace(/\s+/g,' ').trim()}`)});
+  return L.join('\n');
+}
+
+/* ---------- UI ---------- */
+function buildUI(){
+  $('#sensChips').innerHTML='';
+  [2,1,0].forEach(s=>{const c=document.createElement('button');c.className='chip'+(S.sens.has(s)?' on':'');c.innerHTML=`<svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="currentColor" stroke-width="2.5" stroke-dasharray="${DASH[s]}"/></svg>${SENS[s]}`;
+    c.onclick=()=>{S.sens.has(s)?S.sens.delete(s):S.sens.add(s);if(!S.sens.size)S.sens.add(s);buildUI();render()};$('#sensChips').appendChild(c)});
+  if(S.wx.length){const c=document.createElement('button');c.className='chip'+(S.wxAir?' on':'');c.title='Tempest outside air temperature (Temperature view only)';
+    c.innerHTML=`<svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="currentColor" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg>Outside air`;
+    c.onclick=()=>{S.wxAir=!S.wxAir;buildUI();render()};$('#sensChips').appendChild(c)}
+  const bc=$('#boxChips');bc.innerHTML='';
+  for(let b=1;b<=20;b++){const c=document.createElement('button');c.className='chip'+(S.sel.has(b)?' on':'');c.innerHTML=`<i style="background:${boxColor(b)}"></i>${b}${MAROON.includes(b)?'':'<span class="small">·</span>'}`;c.title='Box '+b+(MAROON.includes(b)?' (maroon)':'');
+    c.onclick=()=>{S.sel.has(b)?S.sel.delete(b):S.sel.add(b);buildUI();render()};bc.appendChild(c)}
+  const pr=$('#presets');if(!pr.children.length)PRESETS.forEach(([n,l])=>{const c=document.createElement('button');c.textContent=n;c.onclick=()=>{S.sel=new Set(typeof l==='function'?l():l);buildUI();render()};pr.appendChild(c)});
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
+}
+function render(){
+  if(!S.rows.length)return;
+  const W=inWin();
+  const mNew=maroonAt(W.t1);if(mNew!==MAROON){const wasM=S.sel.size===MAROON.length&&MAROON.every(b=>S.sel.has(b));MAROON=mNew;if(wasM)S.sel=new Set(MAROON);buildUI()}
+  const A=analyze(W);S.last={W,A};
+  $('#backZoom').disabled=!S.zoomStack.length;$('#resetZoom').disabled=!S.win;
+  $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. <b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.`;
+  drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);
+  const items=diagnose(W,A);drawDiag(items);S.last.items=items;
+}
+function refresh(){buildUI();render()}
+$('#modeSeg').onclick=e=>{const m=e.target.dataset.m;if(m){S.mode=m;buildUI();render()}};
+$('#daySel').onchange=e=>{S.day=e.target.value;S.win=null;S.zoomStack=[];render()};
+$('#resetZoom').onclick=()=>{S.win=null;S.zoomStack=[];render()};
+$('#backZoom').onclick=()=>{if(S.zoomStack.length){S.win=S.zoomStack.pop();render()}};
+$('#dayBtn').onclick=()=>{const [t0,t1]=bounds();const d=Date.parse(fmtT(S.day==='last24'?t1:t0).slice(0,10)+'T00:00:00Z')/1000;S.zoomStack.push(S.win);S.win=[d+11*3600,d+16*3600];render()};
+$('#copyBtn').onclick=()=>{if(!S.last)return;const t=summaryText(S.last.W,S.last.A,S.last.items);(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Copied. Paste it into your Claude chat.'),()=>{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');toast('Copied')}catch(e){toast('Copy failed')}ta.remove()})};
+$('#themeBtn').onclick=()=>{document.documentElement.dataset.theme=isDark()?'light':'dark';refresh()};
+addEventListener('resize',()=>{clearTimeout(window._rt);window._rt=setTimeout(render,120)});
+/* loading */
+async function readFiles(files){const out=[];for(const f of files)out.push({name:f.name,text:await f.text()});ingest(out)}
+$('#pick').onclick=()=>$('#file').click();$('#file').onchange=e=>readFiles(e.target.files);
+const dz=$('#drop');['dragenter','dragover'].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault();dz.classList.add('over')}));
+['dragleave','drop'].forEach(n=>dz.addEventListener(n,e=>{e.preventDefault();dz.classList.remove('over')}));
+dz.addEventListener('drop',e=>readFiles(e.dataTransfer.files));
+document.body.addEventListener('dragover',e=>e.preventDefault());document.body.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)readFiles(e.dataTransfer.files)});
+/* embedded data: blocks separated by a line  #### filename  */
+(function(){const t=$('#embedded-csv').textContent.trim();if(!t)return;
+  const parts=t.split(/^#### (.*)$/m);const list=[];for(let i=1;i<parts.length;i+=2)list.push({name:parts[i].trim(),text:parts[i+1]});
+  if(list.length){ingest(list);$('#loader').style.display='none';const a=document.createElement('button');a.textContent='Add more files';a.onclick=()=>{$('#loader').style.display='block'};$('header').insertBefore(a,$('#themeBtn'))}})();
+/* ---------- live data (Supabase, filled every 5 min by the ntfy bridge) ----------
+   Only rows newer than the last row already loaded are fetched, so the SD
+   history embedded in this file comes first and live rows continue it.
+   Live rows are rounded to 0.1 °C and to the minute (as posted on the topic). */
+let liveBusy=false,liveErr=null;
+const LIVE_COLS='ts,batt_v,'+Array.from({length:20},(_,i)=>['roof','air','plate'].map(s=>`b${i+1}_${s}`).join(',')).join(',');
+/* ---------- sign-in (Supabase Auth, email + password; no library) ----------
+   The session (short-lived access token + refresh token) is kept in this
+   browser's localStorage until "Sign out". */
+let SESS=null;try{SESS=JSON.parse(localStorage.getItem(SESS_KEY)||'null')}catch(e){}
+let refreshing=null;
+class SignInNeeded extends Error{constructor(){super('sign in needed')}}
+async function authPost(path,body,bearer){
+  const h={apikey:LIVE.key,'Content-Type':'application/json'};if(bearer)h.Authorization='Bearer '+bearer;
+  const r=await fetch(LIVE.url+'/auth/v1/'+path,{method:'POST',headers:h,body:JSON.stringify(body||{}),cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error_description||j.msg||j.message||('HTTP '+r.status));
+  return j;
+}
+function saveSess(j){
+  SESS={at:j.access_token,rt:j.refresh_token,exp:Date.now()/1000+(j.expires_in||3600)-120,email:j.user&&j.user.email||(SESS&&SESS.email)||''};
+  try{localStorage.setItem(SESS_KEY,JSON.stringify(SESS))}catch(e){}
+}
+function dropSess(){SESS=null;try{localStorage.removeItem(SESS_KEY)}catch(e){}authUI()}
+async function accessToken(force){
+  if(!SESS)throw new SignInNeeded();
+  if(!force&&Date.now()/1000<SESS.exp)return SESS.at;
+  if(!refreshing)refreshing=authPost('token?grant_type=refresh_token',{refresh_token:SESS.rt})
+    .then(saveSess,e=>{if(!/fetch|network/i.test(String(e.message)))dropSess();throw e})
+    .finally(()=>{refreshing=null});
+  await refreshing;if(!SESS)throw new SignInNeeded();
+  return SESS.at;
+}
+async function liveGet(path){
+  for(let tries=0;;tries++){
+    const r=await fetch(LIVE.url+'/rest/v1/'+path,{headers:{apikey:LIVE.key,Authorization:'Bearer '+await accessToken(tries>0)},cache:'no-store'});
+    if(r.status===401&&tries===0)continue;      // expired: refresh once and retry
+    if(r.status===401){dropSess();throw new SignInNeeded()}
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    return r.json();
+  }
+}
+async function liveGetAll(path,max){   // pages of 1000 rows
+  let got=[];
+  for(let off=0;off<(max||100000);off+=1000){const a=await liveGet(path+`&limit=1000&offset=${off}`);got=got.concat(a);if(a.length<1000)break}
+  return got;
+}
+function authUI(){
+  const need=!!LIVE&&!SESS;
+  $('#authCard').style.display=need?'block':'none';
+  if(LIVE&&!S.rows.length&&!$('#embedded-csv').textContent.trim())$('#loader').style.display='none';
+  $('#who').textContent=LIVE&&SESS?SESS.email:'';
+  $('#outBtn').style.display=LIVE&&SESS?'':'none';
+  $('#liveBtn').style.display=LIVE&&SESS?'':'none';
+  $('#earlierBtn').style.display=LIVE&&SESS&&S.rows.length?'':'none';
+}
+function liveRow(d){
+  const v=new Float32Array(60);
+  for(let b=1;b<=20;b++)for(let s=0;s<3;s++){const x=d[`b${b}_${SENS_COL[s].toLowerCase()}`];v[(b-1)*3+s]=typeof x==='number'?x:NaN}
+  return {t:Date.parse(d.ts)/1000+LIVE_TZ_S,el:NaN,v,batt:typeof d.batt_v==='number'?d.batt_v:NaN,soc:NaN,adc:NaN,err:0,fw:'',boot:false,live:true};
+}
+function addLiveRows(rows){
+  const first=!S.rows.length,prevEnd=first?0:S.rows[S.rows.length-1].t;
+  const all=S.rows.concat(rows).sort((a,b)=>a.t-b.t),out=[];
+  for(const r of all){if(out.length&&out[out.length-1].t===r.t)continue;out.push(r)}
+  S.rows=out;
+  if(!S.files.some(f=>f.startsWith('live')))S.files.push('live (Supabase)');
+  const days=[...new Set(out.map(r=>dayKey(r.t)))];
+  $('#daySel').innerHTML=dayOptions(days);
+  if(first){S.day='last24';S.win=null}
+  // a zoomed window that was showing the newest reading keeps following new rows
+  else if(S.win&&S.win[1]>=prevEnd){const d=out[out.length-1].t-prevEnd;S.win=[S.win[0]+d,S.win[1]+d]}
+  $('#daySel').value=S.day;
+  $('#srcinfo').textContent=out.length+' rows, '+fmtT(out[0].t)+' to '+fmtT(out[out.length-1].t)+' · '+S.files.length+' source(s)'+(S.wx.length?' · weather loaded':'');
+  $('#app').style.display='grid';$('#loader').style.display='none';
+  if(first)refresh();else render();
+}
+/* Tempest weather copied into Supabase by the tempest-bridge (UTC times).
+   Fetches samples newer than the newest one loaded; the first time, from the
+   start of the log rows (at most 30 days back). Missing table = no weather yet. */
+let liveWxOff=false;
+async function liveWeather(){
+  if(liveWxOff||!S.rows.length)return;
+  const fromT=S.wx.length?S.wx[S.wx.length-1].t:Math.max(S.rows[0].t,Date.now()/1000+LIVE_TZ_S-30*86400);
+  const since=new Date((fromT-LIVE_TZ_S)*1000).toISOString();
+  let got=[];
+  try{
+    for(let off=0;off<100000;off+=1000){
+      const a=await liveGet(`weather?select=ts,air_temp_c,solar_w_m2,wind_avg_m_s,wind_gust_m_s,wind_dir_deg,rain_mm&ts=gt.${encodeURIComponent(since)}&order=ts.asc&limit=1000&offset=${off}`);
+      got=got.concat(a);if(a.length<1000)break;
+    }
+  }catch(e){if(/HTTP 40[04]/.test(String(e.message)))liveWxOff=true;return}
+  if(!got.length)return;
+  const first=!S.wx.length;
+  const nn=x=>typeof x==='number'?x:null;
+  const add=got.map(d=>({t:Date.parse(d.ts)/1000+LIVE_TZ_S,air:nn(d.air_temp_c),solar:nn(d.solar_w_m2),wind:nn(d.wind_avg_m_s),gust:nn(d.wind_gust_m_s),dir:nn(d.wind_dir_deg),rain:nn(d.rain_mm)}));
+  const all=S.wx.concat(add).sort((a,b)=>a.t-b.t);S.wx=[];
+  for(const r of all){if(S.wx.length&&S.wx[S.wx.length-1].t===r.t)continue;S.wx.push(r)}
+  if(!S.files.some(f=>f.startsWith('weather')))S.files.push('weather (Supabase)');
+  const out=S.rows;$('#srcinfo').textContent=out.length+' rows, '+fmtT(out[0].t)+' to '+fmtT(out[out.length-1].t)+' · '+S.files.length+' source(s) · weather loaded';
+  if(first)refresh();else render();
+}
+async function livePoll(){
+  if(!LIVE||liveBusy)return;if(!SESS){authUI();return}
+  liveBusy=true;$('#liveBtn').disabled=true;
+  try{
+    const lastT=S.rows.length?S.rows[S.rows.length-1].t:Date.now()/1000+LIVE_TZ_S-7*86400;
+    const since=new Date((lastT-LIVE_TZ_S)*1000).toISOString();
+    let got=[];
+    for(let off=0;off<50000;off+=1000){
+      const a=await liveGet(`reading?select=${LIVE_COLS}&device=eq.GDL_RoofBoxTemps&ts=gt.${encodeURIComponent(since)}&order=ts.asc&limit=1000&offset=${off}`);
+      got=got.concat(a);if(a.length<1000)break;
+    }
+    const m=await liveGet('device_message?select=ts,title,message&device=eq.GDL_RoofBoxTemps&order=ts.desc&limit=1');
+    S.liveMsg=m[0]||null;liveErr=null;
+    if(got.length)addLiveRows(got.map(liveRow));
+    await liveWeather();
+  }catch(e){liveErr=e instanceof SignInNeeded?null:String(e&&e.message||e)}
+  liveBusy=false;$('#liveBtn').disabled=false;showLive();authUI();
+}
+/* "Load earlier": the 7 days before the oldest reading shown, readings and weather */
+async function loadEarlier(){
+  if(!LIVE||liveBusy||!S.rows.length)return;liveBusy=true;const b=$('#earlierBtn');b.disabled=true;b.textContent='Loading...';
+  try{
+    const firstT=S.rows[0].t,fromT=firstT-7*86400;
+    const iso=t=>encodeURIComponent(new Date((t-LIVE_TZ_S)*1000).toISOString());
+    const got=await liveGetAll(`reading?select=${LIVE_COLS}&device=eq.GDL_RoofBoxTemps&ts=gte.${iso(fromT)}&ts=lt.${iso(firstT)}&order=ts.asc`);
+    let wx=[];
+    if(!liveWxOff){try{wx=await liveGetAll(`weather?select=ts,air_temp_c,solar_w_m2,wind_avg_m_s,wind_gust_m_s,wind_dir_deg,rain_mm&ts=gte.${iso(fromT)}&ts=lt.${iso(S.wx.length?S.wx[0].t:firstT)}&order=ts.asc`)}catch(e){if(e instanceof SignInNeeded)throw e}}
+    if(wx.length){const nn=x=>typeof x==='number'?x:null;
+      S.wx=wx.map(d=>({t:Date.parse(d.ts)/1000+LIVE_TZ_S,air:nn(d.air_temp_c),solar:nn(d.solar_w_m2),wind:nn(d.wind_avg_m_s),gust:nn(d.wind_gust_m_s),dir:nn(d.wind_dir_deg),rain:nn(d.rain_mm)})).concat(S.wx)}
+    if(got.length){addLiveRows(got.map(liveRow));S.day='all';S.win=null;S.zoomStack=[];$('#daySel').value='all';refresh();toast(got.length+' earlier readings loaded, from '+fmtT(S.rows[0].t))}
+    else toast('No earlier readings in the database');
+  }catch(e){if(!(e instanceof SignInNeeded))toast('Loading failed: '+(e&&e.message||e))}
+  liveBusy=false;b.disabled=false;b.textContent='Load earlier';authUI();
+}
+function showLive(){
+  const e=$('#liveinfo');if(!LIVE){e.textContent='';return}
+  const last=S.rows.length?S.rows[S.rows.length-1].t:null;
+  const ago=last===null?null:Math.round((Date.now()/1000+LIVE_TZ_S-last)/60);
+  let s='Live: '+(last===null?'no readings yet':'last reading '+fmtDHM(last)+' ('+(ago<1?'just now':ago+' min ago')+')');
+  const msg=S.liveMsg&&S.liveMsg.message||'';
+  const bm=/Battery ([\d.]+) V \((\d+)%\)/.exec(msg);if(bm)s+=` · battery ${bm[1]} V (${bm[2]}%)`;
+  s+=liveErr?' · update failed ('+liveErr+'), retrying in 5 min':' · updates every 5 min';
+  e.textContent=s;
+  e.title=S.liveMsg?'Last message from the logger, '+fmtDHM(Date.parse(S.liveMsg.ts)/1000+LIVE_TZ_S)+':\n'+msg:'';
+  e.style.color=liveErr||(ago!==null&&ago>20)?'var(--warn)':'';
+}
+if(LIVE){
+  $('#liveBtn').onclick=livePoll;$('#earlierBtn').onclick=loadEarlier;
+  $('#outBtn').onclick=async()=>{const t=SESS&&SESS.at;dropSess();try{if(t)await authPost('logout',{},t)}catch(e){}location.reload()};
+  $('#authForm').addEventListener('submit',async e=>{e.preventDefault();const m=$('#authMsg');m.textContent='Signing in...';
+    try{saveSess(await authPost('token?grant_type=password',{email:$('#authEmail').value.trim(),password:$('#authPw').value}));
+      $('#authPw').value='';m.textContent='';authUI();livePoll()}
+    catch(err){m.textContent='Sign-in failed: '+(err&&err.message||err)}});
+  authUI();livePoll();setInterval(livePoll,5*60*1000);setInterval(showLive,60*1000);
+}else if(!$('#embedded-csv').textContent.trim()){
+  $('#loadmsg').textContent='To see the live readings, open the link you were sent (it connects this page to the database).';
+}
+window.LogViewer={S,analyze,inWin,ingest,addLiveRows,liveRow};   // for tests
+</script>
+</body>
+</html>
