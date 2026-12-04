@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Security: the page may only talk to Supabase, loads nothing from elsewhere,
      sends no referrer and asks search engines not to index it. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="viewer-version" content="c15c41758689">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -1135,6 +1136,20 @@ if(LIVE){
 }else if(!$('#embedded-csv').textContent.trim()){
   $('#loadmsg').textContent='To see the live readings, open the link you were sent (it connects this page to the database).';
 }
+/* Hosted copy: browsers may keep the page for up to 10 min (GitHub Pages
+   caching). When the page opens or the tab comes back into view, fetch the
+   current page from the server; if its version differs, reload into it.
+   publish_pages.py stamps the version. */
+async function checkVersion(){
+  if(location.protocol!=='https:')return;
+  const mine=(document.querySelector('meta[name="viewer-version"]')||{}).content;
+  try{const r=await fetch(location.pathname,{cache:'reload'});if(!r.ok)return;
+    const m=/<meta name="viewer-version" content="([^"]+)">/.exec(await r.text());
+    if(m&&mine&&m[1]!==mine){
+      if(sessionStorage.getItem('roofbox.viewer.reloadedTo')===m[1])return;   // reload once per version, never loop
+      sessionStorage.setItem('roofbox.viewer.reloadedTo',m[1]);location.reload()}}catch(e){}
+}
+checkVersion();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});
 window.LogViewer={S,analyze,inWin,ingest,addLiveRows,liveRow};   // for tests
 </script>
 </body>
