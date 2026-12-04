@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="53a8a7449e4c">
+<meta name="viewer-version" content="c172bceb9a3b">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -75,6 +75,8 @@ svg text{fill:var(--muted);font-size:11px}
 #tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:none;max-width:260px;z-index:5}
 #tip b{display:block;margin-bottom:3px}
 #tip div{display:flex;gap:6px;align-items:center;white-space:nowrap}
+#tip div.chg{display:block;white-space:normal;color:var(--chg);margin:2px 0 4px;line-height:1.3}
+#tip div.chg b{display:inline;margin:0}
 #tip i{width:10px;height:3px;display:inline-block}
 #tip section{column-gap:16px}
 #tip section div{break-inside:avoid}
@@ -561,7 +563,7 @@ function drawChart(W,A){
     const r=W.rows[i];if(!r)return;const cx=x(r.t);cross.setAttribute('x1',cx);cross.setAttribute('x2',cx);cross.setAttribute('visibility','visible');
     const items=ser.map(q=>({q,v:q.pts[i]})).filter(o=>o.v!==null).sort((a,b)=>b.v-a.v);
     const tip=$('#tip');let hh=`<b>${fmtT(r.t)}</b>`;
-    const near=rackEv(r.t-(W.t1-W.t0)/60,r.t+(W.t1-W.t0)/60);near.forEach(e=>{hh+=`<div class="small" style="color:var(--chg)"><b>${fmtT(e.t).slice(5,16)} rack change:</b> ${e.text}</div>`});
+    const near=rackEv(r.t-(W.t1-W.t0)/60,r.t+(W.t1-W.t0)/60);near.forEach(e=>{hh+=`<div class="small chg"><b>${fmtT(e.t).slice(5,16)} rack change:</b> ${e.text}</div>`});
     const wr0=wxAt(r.t);if(wr0)hh+=`<div class="small">Outside ${f1(wr0.air)} °C · sun ${wr0.solar===null?'–':Math.round(wr0.solar)} W/m² · wind ${f1(wr0.wind)} m/s from ${compass(wr0.dir)}</div>`;
     // all values; more than 16 flow into extra columns (up to 4, i.e. 64 lines)
     const nc=Math.min(4,Math.max(1,Math.ceil(items.length/16)));
