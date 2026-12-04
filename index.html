@@ -104,6 +104,10 @@ details summary{cursor:pointer;font-weight:600}
 /* box buttons laid out like the rack: north at the top, west column on the left, aisle between columns 2 and 3 */
 #boxChips{display:grid;grid-template-columns:repeat(2,minmax(0,64px)) 22px repeat(2,minmax(0,64px));gap:5px 6px;align-items:center;justify-content:start}
 #boxChips .chip{width:100%}
+/* presets to the right of the rack map (2 columns, same height); below it when there is no room */
+.boxsel{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 28px}
+.presets{display:grid;grid-template-columns:repeat(2,max-content);gap:5px 6px;margin-top:20px}
+.presets button{padding:3px 12px}
 #boxChips .rk{font-size:11px;color:var(--muted);text-align:center;grid-column:1/-1}
 #boxChips .aisle{grid-column:3;grid-row:2/7;border-left:1px dashed var(--line);border-right:1px dashed var(--line);height:100%;justify-self:center;width:8px}
 #authCard form{display:grid;gap:8px;max-width:320px}
@@ -125,6 +129,9 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
   #tip section{column-count:2!important}
   button,select{padding:6px 10px}
   #boxChips .chip{min-height:34px;font-size:13.5px}
+  .boxsel{gap:6px 10px}
+  .presets{display:flex;flex-wrap:wrap;margin-top:4px}
+  .presets button{padding:6px 10px}
 }
 </style>
 </head>
@@ -170,11 +177,11 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
       <button id="dayBtn" title="Only 11:00 to 16:00 local logger time">11:00-16:00</button>
       <button id="backZoom" title="Go back to the previous zoom level">← Back</button><button id="resetZoom">Reset zoom</button>
     </div>
-    <div class="row" style="margin-bottom:6px">
-      <span class="lbl">Boxes</span>
-      <span id="presets" class="row" style="gap:6px"></span>
+    <div class="boxsel">
+      <span class="lbl" style="padding-top:20px">Boxes</span>
+      <div class="chips" id="boxChips"></div>
+      <div id="presets" class="presets"></div>
     </div>
-    <div class="chips" id="boxChips"></div>
   </div>
 
   <div class="card">
