@@ -273,6 +273,9 @@ const LIVE=(()=>{
       try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
       if(c){try{localStorage.setItem(CFG_KEY,JSON.stringify(c))}catch(e){}return c}}}catch(e){}
   try{return ok(JSON.parse(localStorage.getItem(CFG_KEY)||'null'))}catch(e){return null}})();
+// A link pasted into a tab that already shows the page changes only the part after #,
+// which doesn't reload the page: reload so the connection details are read.
+addEventListener('hashchange',()=>{if(/[#&]p=/.test(location.hash)&&/[#&]k=/.test(location.hash))location.reload()});
 const LIVE_TZ_S=3*3600;   // logger clock = UTC+3; logger times are handled as if UTC (see parseT)
 
 /* ---------- state ---------- */
