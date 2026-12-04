@@ -100,6 +100,11 @@ th:first-child,td:first-child{text-align:left}
 details summary{cursor:pointer;font-weight:600}
 .small{font-size:12px;color:var(--muted)}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:7px 14px;border-radius:8px;display:none;z-index:9}
+/* box buttons laid out like the rack: north at the top, west column on the left, aisle between columns 2 and 3 */
+#boxChips{display:grid;grid-template-columns:repeat(2,minmax(0,64px)) 22px repeat(2,minmax(0,64px));gap:5px 6px;align-items:center;justify-content:start}
+#boxChips .chip{width:100%}
+#boxChips .rk{font-size:11px;color:var(--muted);text-align:center;grid-column:1/-1}
+#boxChips .aisle{grid-column:3;grid-row:2/7;border-left:1px dashed var(--line);border-right:1px dashed var(--line);height:100%;justify-self:center;width:8px}
 #authCard form{display:grid;gap:8px;max-width:320px}
 #authCard input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
 #authMsg{color:var(--bad)}
@@ -118,7 +123,6 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
   #tip{max-width:calc(100vw - 30px)!important;font-size:11px}
   #tip section{column-count:2!important}
   button,select{padding:6px 10px}
-  #boxChips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}   /* 1-5, 6-10, 11-15, 16-20 */
   #boxChips .chip{min-height:34px;font-size:13.5px}
 }
 </style>
@@ -905,7 +909,10 @@ function buildUI(){
     c.innerHTML=`<svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke="currentColor" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg>Outside air`;
     c.onclick=()=>{S.wxAir=!S.wxAir;buildUI();render()};$('#sensChips').appendChild(c)}
   const bc=$('#boxChips');bc.innerHTML='';
-  for(let b=1;b<=20;b++){const c=document.createElement('button');c.className='chip'+(S.sel.has(b)?' on':'');c.innerHTML=`<i style="background:${boxColor(b)}"></i>${b}${MAROON.includes(b)?'':'<span class="small">·</span>'}`;c.title='Box '+b+(MAROON.includes(b)?' (maroon)':'');
+  const lab=(t,row)=>{const d=document.createElement('div');d.className='rk';d.textContent=t;d.style.gridRow=row;bc.appendChild(d)};
+  lab('North end',1);lab('South end',7);const ai=document.createElement('div');ai.className='aisle';ai.title='Aisle';bc.appendChild(ai);
+  for(let b=1;b<=20;b++){const c=document.createElement('button');c.className='chip'+(S.sel.has(b)?' on':'');
+    c.style.gridColumn=String(POS[b].c<2?POS[b].c+1:POS[b].c+2);c.style.gridRow=String(POS[b].n+2);c.innerHTML=`<i style="background:${boxColor(b)}"></i>${b}${MAROON.includes(b)?'':'<span class="small">·</span>'}`;c.title='Box '+b+(MAROON.includes(b)?' (maroon)':'');
     c.onclick=()=>{S.sel.has(b)?S.sel.delete(b):S.sel.add(b);buildUI();render()};bc.appendChild(c)}
   const pr=$('#presets');if(!pr.children.length)PRESETS.forEach(([n,l])=>{const c=document.createElement('button');c.textContent=n;c.onclick=()=>{S.sel=new Set(typeof l==='function'?l():l);buildUI();render()};pr.appendChild(c)});
   document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
