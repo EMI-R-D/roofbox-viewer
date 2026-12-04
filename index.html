@@ -109,7 +109,7 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
 .card{min-width:0}
 /* phones and tablets */
-@media (pointer:coarse){#chart{touch-action:pan-y}}
+@media (pointer:coarse){#chart,#wxSolar,#wxWind{touch-action:pan-y}}
 @media (max-width:640px){
   header{padding:8px 10px;gap:6px 10px}
   h1{font-size:15px}
@@ -118,6 +118,8 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
   #tip{max-width:calc(100vw - 30px)!important;font-size:11px}
   #tip section{column-count:2!important}
   button,select{padding:6px 10px}
+  #boxChips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}   /* 1-5, 6-10, 11-15, 16-20 */
+  #boxChips .chip{min-height:34px;font-size:13.5px}
 }
 </style>
 </head>
@@ -247,6 +249,7 @@ const PRESETS=[
  ['West column',COLS[0]],['Column 2',COLS[1]],['Column 3',COLS[2]],['East column',COLS[3]],
  ['North end',[5,6,15,16]],['South end',[1,10,11,20]],['Corners',[1,5,6,10,11,15,16,20]],['None',[]]];
 const GAP_S=900;
+const TOUCH=matchMedia('(pointer:coarse)').matches;
 /* time-axis step: the usual one for the span, wider when the chart is narrow (phones) so labels don't overlap */
 const tStep=(span,pw)=>{const base=span<1.5*3600?600:span<3*3600?1800:span<8*3600?3600:span<30*3600?7200:span<4*86400?21600:86400;
   for(const st of [600,1800,3600,7200,10800,21600,43200,86400,172800,604800]){if(st<base)continue;const need=st>=86400?48:st>=21600?80:44;if(pw*st/span>=need)return st}return 604800};
@@ -359,7 +362,7 @@ const f1=x=>x===null||x===undefined||isNaN(x)?'–':x.toFixed(1);
 const sgn=x=>x===null||isNaN(x)?'–':(x>0?'+':'')+x.toFixed(1);
 const bxs=l=>l.map(b=>`<span class="bx">B${b}</span>`).join(' ');
 function bsearch(a,t){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m].t<t)lo=m+1;else hi=m}return lo}
-function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';setTimeout(()=>e.style.display='none',1800)}
+let toastT=0;function toast(m,ms){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',ms||1800)}
 function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e}
 
 /* ---------- weather helpers ---------- */
@@ -510,11 +513,11 @@ function drawChart(W,A){
   let drag=null;const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(w/r.width)};
   const tAt=v=>W.t0+(Math.max(M.l,Math.min(w-M.r,v))-M.l)/pw*(W.t1-W.t0);
   const endDrag=()=>{drag=null;sel.setAttribute('visibility','hidden');selL.setAttribute('visibility','hidden')};
-  ov.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
-  ov.addEventListener('pointerup',e=>{if(drag===null)return;const a=drag,b=px(e);endDrag();
-    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}
-    else if(e.pointerType==='touch')showAt(e)});   // a tap shows the values there
+  ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
+  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;const a=drag,b=px(e);endDrag();
+    if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}});
   ov.addEventListener('pointercancel',endDrag);
+  touchGestures(svg,ov,w,M.l,pw,e=>showAt(e),()=>{cross.setAttribute('visibility','hidden');$('#tip').style.display='none'});
   const showAt=e=>{
     const xx=px(e);
     if(drag!==null){const x0=Math.max(M.l,Math.min(drag,xx)),x1=Math.min(w-M.r,Math.max(drag,xx));sel.setAttribute('x',x0);sel.setAttribute('width',Math.max(0,x1-x0));sel.setAttribute('visibility','visible');
@@ -533,7 +536,7 @@ function drawChart(W,A){
     tip.style.maxWidth=nc>1?(nc*170+20)+'px':'';tip.innerHTML=hh;tip.style.display=drag!==null?'none':'block';
     const wr=$('#chartwrap').getBoundingClientRect(),sr=svg.getBoundingClientRect();const left=(cx/w)*sr.width+14;
     tip.style.left=Math.max(0,left+tip.offsetWidth>wr.width?left-tip.offsetWidth-28:left)+'px';tip.style.top='30px';};
-  ov.addEventListener('pointermove',showAt);
+  ov.addEventListener('pointermove',e=>{if(e.pointerType!=='touch')showAt(e)});
   ov.addEventListener('pointerleave',e=>{if(e.pointerType==='touch')return;if(drag===null){cross.setAttribute('visibility','hidden');$('#tip').style.display='none'}});
   ov.addEventListener('dblclick',()=>{S.win=null;S.zoomStack=[];refresh()});
   // scroll wheel: up zooms in, down zooms out, around the time under the mouse
@@ -606,6 +609,43 @@ function wheelZoom(){
   S.win=[lo,lo+span];refresh();
 }
 
+/* touch on a chart: one finger drags the time window left/right, two fingers
+   pinch to zoom around the point between them, a tap calls onTap (shows values).
+   Vertical swipes still scroll the page (touch-action: pan-y in the CSS). */
+function touchGestures(svg,ov,w,l,pw,onTap,onStart){
+  // The svg element survives redraws (only its content is rebuilt), so the
+  // listeners go on it once; each redraw just updates the geometry.
+  svg._tg={w,l,pw,onTap,onStart};if(svg._tgOn)return;svg._tgOn=true;
+  const P=new Map();let G=null,raf=0;
+  const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(svg._tg.w/r.width)};
+  const base=()=>{const [b0,b1]=bounds(),xs=[...P.values()];
+    G={b0,b1,xs,d0:xs.length>1?Math.max(20,Math.abs(xs[0]-xs[1])):0,c0:xs.reduce((a,b)=>a+b,0)/xs.length,moved:G?G.moved:false,t:G?G.t:Date.now(),multi:G?G.multi:false}};
+  const draw=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;render()})};
+  svg.addEventListener('pointerdown',e=>{if(e.pointerType!=='touch')return;
+    try{svg.setPointerCapture(e.pointerId)}catch(_){}P.set(e.pointerId,px(e));
+    if(P.size===1){G=null;if(svg._tg.onStart)svg._tg.onStart()}
+    if(P.size===2){S.zoomStack.push(S.win)}
+    base();if(P.size>1)G.multi=true});
+  svg.addEventListener('pointermove',e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId)||!G)return;
+    const {l,pw}=svg._tg;
+    P.set(e.pointerId,px(e));const xs=[...P.values()],span0=G.b1-G.b0,[F0,F1]=fullBounds();
+    const c=xs.reduce((a,b)=>a+b,0)/xs.length;
+    if(Math.abs(c-G.c0)>6||(xs.length>1&&Math.abs(Math.abs(xs[0]-xs[1])-G.d0)>6))G.moved=true;
+    if(!G.moved)return;
+    if(xs.length===1){panTo(G.b0-(c-G.c0)/pw*span0);return}
+    const d=Math.max(20,Math.abs(xs[0]-xs[1]));
+    const tc=G.b0+(G.c0-l)/pw*span0;                       // time under the fingers at the start
+    let span=Math.max(1200,span0*G.d0/d);
+    if(span>=F1-F0){S.win=null;draw();return}
+    let lo=tc-(c-l)/pw*span;lo=Math.max(F0,Math.min(F1-span,lo));
+    S.win=[lo,lo+span];draw()});
+  const up=e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId))return;P.delete(e.pointerId);
+    if(!P.size){const tap=G&&!G.moved&&!G.multi&&Date.now()-G.t<600&&e.type==='pointerup';G=null;
+      if(tap&&svg._tg.onTap)svg._tg.onTap(e);else refresh();return}
+    base()};                                                 // 2 -> 1 finger: carry on dragging from here
+  svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+}
+
 /* drag-to-zoom, mouse-wheel zoom and double-click reset for a chart strip that
    shares the main chart's time axis (used by the sun and wind charts) */
 function addZoom(svg,ov,w,l,pw,top,ph,W){
@@ -613,8 +653,9 @@ function addZoom(svg,ov,w,l,pw,top,ph,W){
   let drag=null;const px=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*(w/r.width)};
   const tAt=v=>W.t0+(Math.max(l,Math.min(l+pw,v))-l)/pw*(W.t1-W.t0);
   const end=()=>{drag=null;sel.setAttribute('visibility','hidden')};
-  ov.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
-  ov.addEventListener('pointerup',e=>{if(drag===null)return;const a=drag,b=px(e);end();
+  ov.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')return;if(e.button!==undefined&&e.button!==0)return;drag=px(e);try{ov.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()});
+  touchGestures(svg,ov,w,l,pw,null,null);
+  ov.addEventListener('pointerup',e=>{if(e.pointerType==='touch'||drag===null)return;const a=drag,b=px(e);end();
     if(Math.abs(b-a)>8){const lo=tAt(Math.min(a,b)),hi=tAt(Math.max(a,b));if(hi-lo>=120){S.zoomStack.push(S.win);S.win=[lo,hi];refresh()}}});
   ov.addEventListener('pointercancel',end);
   ov.addEventListener('pointermove',e=>{if(drag===null)return;const xx=px(e),x0=Math.max(l,Math.min(drag,xx)),x1=Math.min(l+pw,Math.max(drag,xx));
@@ -875,7 +916,7 @@ function render(){
   const mNew=maroonAt(W.t1);if(mNew!==MAROON){const wasM=S.sel.size===MAROON.length&&MAROON.every(b=>S.sel.has(b));MAROON=mNew;if(wasM)S.sel=new Set(MAROON);buildUI()}
   const A=analyze(W);S.last={W,A};
   $('#backZoom').disabled=!S.zoomStack.length;$('#resetZoom').disabled=!S.win;
-  $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. <b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.`;
+  $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. ${TOUCH?'<b>Pinch</b> the chart to zoom, <b>drag with one finger</b> to move left/right, <b>tap</b> for the values; ← Back undoes a zoom.':'<b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.'}`;
   drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);
   const items=diagnose(W,A);drawDiag(items);S.last.items=items;
 }
@@ -1021,19 +1062,25 @@ async function livePoll(){
 }
 /* "Load earlier": the 7 days before the oldest reading shown, readings and weather */
 async function loadEarlier(){
-  if(!LIVE||liveBusy||!S.rows.length)return;liveBusy=true;const b=$('#earlierBtn');b.disabled=true;b.textContent='Loading...';
+  if(!LIVE||liveBusy||!S.rows.length||S.noEarlier)return;liveBusy=true;const b=$('#earlierBtn');b.disabled=true;b.textContent='Loading...';
   try{
-    const firstT=S.rows[0].t,fromT=firstT-7*86400;
     const iso=t=>encodeURIComponent(new Date((t-LIVE_TZ_S)*1000).toISOString());
-    const got=await liveGetAll(`reading?select=${LIVE_COLS}&device=eq.GDL_RoofBoxTemps&ts=gte.${iso(fromT)}&ts=lt.${iso(firstT)}&order=ts.asc`);
-    let wx=[];
-    if(!liveWxOff){try{wx=await liveGetAll(`weather?select=ts,air_temp_c,solar_w_m2,wind_avg_m_s,wind_gust_m_s,wind_dir_deg,rain_mm&ts=gte.${iso(fromT)}&ts=lt.${iso(S.wx.length?S.wx[0].t:firstT)}&order=ts.asc`)}catch(e){if(e instanceof SignInNeeded)throw e}}
-    if(wx.length){const nn=x=>typeof x==='number'?x:null;
-      S.wx=wx.map(d=>({t:Date.parse(d.ts)/1000+LIVE_TZ_S,air:nn(d.air_temp_c),solar:nn(d.solar_w_m2),wind:nn(d.wind_avg_m_s),gust:nn(d.wind_gust_m_s),dir:nn(d.wind_dir_deg),rain:nn(d.rain_mm)})).concat(S.wx)}
-    if(got.length){addLiveRows(got.map(liveRow));S.day='all';S.win=null;S.zoomStack=[];$('#daySel').value='all';refresh();toast(got.length+' earlier readings loaded, from '+fmtT(S.rows[0].t))}
-    else toast('No earlier readings in the database');
-  }catch(e){if(!(e instanceof SignInNeeded))toast('Loading failed: '+(e&&e.message||e))}
-  liveBusy=false;b.disabled=false;b.textContent='Load earlier';authUI();
+    const firstT=S.rows[0].t;
+    // start from the newest reading before what is shown (skips empty weeks, e.g. logger offline)
+    const older=await liveGet(`reading?select=ts&device=eq.GDL_RoofBoxTemps&ts=lt.${iso(firstT)}&order=ts.desc&limit=1`);
+    if(!older.length){S.noEarlier=true;toast('That is all: the database has no earlier readings (it starts '+fmtT(firstT)+').',5000)}
+    else{
+      const toT=Date.parse(older[0].ts)/1000+LIVE_TZ_S+1,fromT=toT-7*86400;
+      const got=await liveGetAll(`reading?select=${LIVE_COLS}&device=eq.GDL_RoofBoxTemps&ts=gte.${iso(fromT)}&ts=lt.${iso(firstT)}&order=ts.asc`);
+      let wx=[];
+      if(!liveWxOff){try{wx=await liveGetAll(`weather?select=ts,air_temp_c,solar_w_m2,wind_avg_m_s,wind_gust_m_s,wind_dir_deg,rain_mm&ts=gte.${iso(fromT)}&ts=lt.${iso(S.wx.length?S.wx[0].t:firstT)}&order=ts.asc`)}catch(e){if(e instanceof SignInNeeded)throw e}}
+      if(wx.length){const nn=x=>typeof x==='number'?x:null;
+        S.wx=wx.map(d=>({t:Date.parse(d.ts)/1000+LIVE_TZ_S,air:nn(d.air_temp_c),solar:nn(d.solar_w_m2),wind:nn(d.wind_avg_m_s),gust:nn(d.wind_gust_m_s),dir:nn(d.wind_dir_deg),rain:nn(d.rain_mm)})).concat(S.wx)}
+      addLiveRows(got.map(liveRow));S.day='all';S.win=null;S.zoomStack=[];$('#daySel').value='all';refresh();
+      toast(got.length+' earlier readings loaded, from '+fmtT(S.rows[0].t),4000);
+    }
+  }catch(e){if(!(e instanceof SignInNeeded))toast('Loading failed: '+(e&&e.message||e),5000)}
+  liveBusy=false;b.disabled=!!S.noEarlier;b.textContent=S.noEarlier?'No earlier data':'Load earlier';authUI();
 }
 function showLive(){
   const e=$('#liveinfo');if(!LIVE){e.textContent='';return}
