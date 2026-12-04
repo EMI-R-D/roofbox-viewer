@@ -105,7 +105,7 @@ details summary{cursor:pointer;font-weight:600}
 #boxChips{display:grid;grid-template-columns:repeat(2,minmax(0,64px)) 22px repeat(2,minmax(0,64px));gap:5px 6px;align-items:center;justify-content:start}
 #boxChips .chip{width:100%}
 /* presets to the right of the rack map (2 columns, same height); below it when there is no room */
-.boxsel{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 28px}
+.boxsel{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 56px}
 .presets{display:grid;grid-template-columns:repeat(2,max-content);gap:5px 6px;margin-top:20px}
 .presets button{padding:3px 12px}
 #boxChips .rk{font-size:11px;color:var(--muted);text-align:center;grid-column:1/-1}
@@ -411,6 +411,8 @@ function bounds(){
   if(S.win){t0=Math.max(rows[0].t,S.win[0]);t1=Math.min(rows[rows.length-1].t,S.win[1]);}
   if(t1<=t0)t1=t0+60; return [t0,t1];
 }
+/* zoomed all the way out: the whole log (null = the Day choice, which may be only the last 24 h) */
+function fullWin(){const [F0,F1]=fullBounds();return S.day==='all'?null:[F0,F1]}
 function fullBounds(){const r=S.rows;return r.length?[r[0].t,r[r.length-1].t]:[0,1]}
 function inWin(){const [t0,t1]=bounds();const i0=bsearch(S.rows,t0),i1=bsearch(S.rows,t1+1);return {rows:S.rows.slice(i0,i1),t0,t1}}
 
@@ -617,7 +619,7 @@ function wheelZoom(){
   const [F0,F1]=fullBounds(),[t0,t1]=bounds();
   let span=Math.max(1200,(t1-t0)*f);
   const now=Date.now();if(now-WZ.last>800)S.zoomStack.push(S.win);WZ.last=now;   // one Back step per scroll gesture
-  if(span>=F1-F0){S.win=null;refresh();return}
+  if(span>=F1-F0){S.win=fullWin();refresh();return}   // stop at the whole log, don't fall back to the Day choice
   let lo=tc-(tc-t0)*span/(t1-t0);lo=Math.max(F0,Math.min(F1-span,lo));
   S.win=[lo,lo+span];refresh();
 }
@@ -660,7 +662,7 @@ function touchGestures(svg,ov,w,l,pw,onTap,onStart,selBox){
     const d=Math.max(20,Math.abs(xs[0]-xs[1]));
     const tc=G.b0+(G.c0-l)/pw*span0;                       // time under the fingers at the start
     let span=Math.max(1200,span0*G.d0/d);
-    if(span>=F1-F0){S.win=null;draw();return}
+    if(span>=F1-F0){S.win=fullWin();draw();return}
     let lo=tc-(c-l)/pw*span;lo=Math.max(F0,Math.min(F1-span,lo));
     S.win=[lo,lo+span];draw()});
   const up=e=>{if(e.pointerType!=='touch'||!P.has(e.pointerId))return;P.delete(e.pointerId);stopHold();
