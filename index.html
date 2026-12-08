@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="f00b0258ac5f">
+<meta name="viewer-version" content="6840051531f1">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -136,6 +136,28 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
   .presets{display:flex;flex-wrap:wrap;margin-top:4px}
   .presets button{padding:6px 10px}
 }
+/* Roof-system sketches of the selected boxes. Wide screens: a column on the right that stays in view
+   while the page scrolls; narrower screens: a card under the chart. */
+#setupCard .sys{border-top:1px solid var(--grid);padding:8px 0 6px}
+#setupCard .sys:first-of-type{border-top:0}
+#setupCard .sys h3{margin:0 0 2px;font-size:13px;font-weight:650;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+#setupCard .sys h3 .bx i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:3px}
+#setupCard .sys .layers{font-size:12px;color:var(--muted);margin-top:2px}
+#setupCard .sys .chgnote{font-size:12px;color:var(--chg);margin-top:2px}
+#setupCard svg.diagram{width:100%;max-width:520px;height:auto;display:block}
+#setupCard svg.diagram text{font-size:9px;fill:var(--diagram-label)}
+#setupCard{--surface:var(--panel);--diagram-ink:#0b0b0b;--diagram-wall:#c3c2b7;--diagram-label:#52514e;--diagram-sensor:#1f3f7a;--diagram-steel:#9aa1a8;
+  --diagram-wood:#e2c79c;--diagram-wood-edge:#8a6a3e;--diagram-leader:#a9a79f;--diagram-ins:#b8b5aa;--diagram-wallfill:#e2e0d8;--diagram-sun:#eda100}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #setupCard{--diagram-ink:#000;--diagram-wall:#4a4a46;--diagram-label:#c3c2b7;--diagram-sensor:#9db8e6;--diagram-steel:#7d848b;
+  --diagram-wood:#7a5f3c;--diagram-wood-edge:#c9a878;--diagram-leader:#5f5e59;--diagram-ins:#8a877e;--diagram-wallfill:#33332f;--diagram-sun:#c98500}}
+:root[data-theme="dark"] #setupCard{--diagram-ink:#000;--diagram-wall:#4a4a46;--diagram-label:#c3c2b7;--diagram-sensor:#9db8e6;--diagram-steel:#7d848b;
+  --diagram-wood:#7a5f3c;--diagram-wood-edge:#c9a878;--diagram-leader:#5f5e59;--diagram-ins:#8a877e;--diagram-wallfill:#33332f;--diagram-sun:#c98500}
+@media (min-width:1400px){
+  main{max-width:1860px}
+  #app{grid-template-columns:minmax(0,1fr) minmax(340px,440px)!important}
+  #app>*{grid-column:1}
+  #app>#setupCard{grid-column:2;grid-row:1/span 6;align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+}
 </style>
 </head>
 <body>
@@ -198,6 +220,12 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
     <div class="small" id="evcap"></div>
     <div class="legend" id="legend"></div>
     <div class="small" style="margin-top:4px">Drag on the chart (or the sun and wind charts) to zoom, or use the mouse wheel (up = in, down = out); double-click to reset. When zoomed in, drag the scroll bar under the chart (or use its ◀ ▶ buttons, Shift + mouse wheel, or a sideways trackpad swipe) to move left and right at the same zoom. Click a legend entry to highlight it. Solid line = Plate, dashed = Air, dotted = Ceiling. Error readings (-127, 85, 0) are left out of the lines and shown in the strip below.</div>
+  </div>
+
+  <div class="card" id="setupCard"><h2>Roof systems of the selected boxes</h2>
+    <div class="small" id="setupInfo"></div>
+    <div id="setups"></div>
+    <div class="small" style="margin-top:6px">Cross-sections, not to scale: they show the order and position of the layers only. Boxes with the same build share one sketch. The logged "Ceiling" sensor is on the underside of the lowest layer. Source: test_config/installations.csv.</div>
   </div>
 
   <div class="card" id="wxCard" style="display:none"><h2>Weather (Tempest station, nearby building)</h2>
@@ -274,6 +302,317 @@ const RACK_EVENTS=[
 const rackEv=(t0,t1)=>RACK_EVENTS.filter(e=>e.t>=t0&&e.t<=t1&&e.boxes.some(b=>S.sel.has(b)));
 const maroonAt=t=>{let m=MAROON_SETS[0];for(const x of MAROON_SETS)if(t>=x.from)m=x;return m.boxes};
 let MAROON=MAROON_SETS[0].boxes;   // set for the end of the shown window, in render()
+/* ---------- roof systems on each box, by date (test_config/installations.csv) ----------
+   Keep in step with installations.csv: when a lid moves, add a [time, system] entry to both boxes.
+   Logger time; the times are those of the matching RACK_EVENTS. `swatch` only colours the sketch. */
+const ROOF_MAT={
+ maroon:{tag:'Maroon Super V',swatch:'#6e1f2a'}, swan:{tag:'Swan White Super V',swatch:'#efe6cf'},
+ orange:{tag:'Orange Super V',swatch:'#d98a2b'}, ltblue:{tag:'Light Blue Super V',swatch:'#6fa3d8'},
+ teal:{tag:'Teal Green Super V',swatch:'#2f8f83'}, unp:{tag:'Unpainted Super V',swatch:'#b9bec4'},
+ whiteEco:{tag:'White Super ECO',swatch:'#f4f4f2'}, blackEco:{tag:'Black Super ECO',swatch:'#1c1c1c'},
+ hwan:{tag:'Dark Blue Hwansung',swatch:'#1f3f73',profile:'panel'},
+ g32:{tag:'G-32 Al-Zn RB',swatch:'#aeb4bb'}, poly:{tag:'2" Polystyrene'},
+ ceilP:{tag:'Painted Ceiling',swatch:'#e9e4d8'}, ceilU:{tag:'Unpainted Ceiling',swatch:'#b3b8be'}};
+// top, barrier (bar) at 'top' (draped from the top-sheet anchors) or 'mid' (on hollow sections, clear of both sheets), insulation, ceiling
+const ROOF_SYS={
+ maroon:{top:'maroon'}, swan:{top:'swan'}, orange:{top:'orange'}, ltblue:{top:'ltblue'}, teal:{top:'teal'},
+ whiteEco:{top:'whiteEco'}, blackEco:{top:'blackEco'}, unp:{top:'unp'},
+ hwan:{top:'hwan',ins:'poly'},
+ unpCeilU:{top:'unp',ceil:'ceilU'},
+ unpTopCeilP:{top:'unp',bar:'g32',pos:'top',ceil:'ceilP'},
+ unpTopCeilU:{top:'unp',bar:'g32',pos:'top',ceil:'ceilU'},
+ unpMidCeilU:{top:'unp',bar:'g32',pos:'mid',ceil:'ceilU'}};
+const sysName=k=>{const s=ROOF_SYS[k],p=[ROOF_MAT[s.top].tag];if(s.ins)p.push(ROOF_MAT[s.ins].tag+' insulation');
+  if(s.bar)p.push('G-32 Al-Zn barrier '+(s.pos==='mid'?'in the middle':'at the top'));if(s.ceil)p.push(s.ceil==='ceilP'?'painted ceiling':'unpainted ceiling');return p.join(' + ')};
+const sysLayers=k=>{const s=ROOF_SYS[k];return `Top: ${ROOF_MAT[s.top].tag}${s.top==='hwan'?' panel':''} · Barrier: ${s.bar?(s.pos==='mid'?'middle, on hollow sections, clear of both sheets':'top, draped from the top-sheet anchors'):'none'}`+
+  `${s.ins?' · Insulation: '+ROOF_MAT[s.ins].tag:''} · Ceiling: ${s.ceil?(s.ceil==='ceilP'?'painted':'unpainted'):'none'}`};
+{const T1=Date.UTC(2026,10,25,10,0)/1000,T3=Date.UTC(2026,10,26,10,30)/1000,T5=Date.UTC(2026,10,30,16,20)/1000;
+var BOX_SYS={
+ 1:[[0,'maroon']], 2:[[0,'whiteEco']], 3:[[0,'maroon'],[T3,'swan']], 4:[[0,'unpCeilU'],[T5,'orange']],
+ 5:[[0,'maroon']], 6:[[0,'swan'],[T3,'maroon']], 7:[[0,'orange'],[T5,'unpCeilU']], 8:[[0,'maroon'],[T3,'hwan']],
+ 9:[[0,'ltblue']], 10:[[0,'hwan'],[T3,'maroon']], 11:[[0,'unpTopCeilP'],[T3,'maroon']], 12:[[0,'unpTopCeilU']],
+ 13:[[0,'maroon'],[T3,'unp'],[T5,'unpTopCeilP']], 14:[[0,'unpMidCeilU']], 15:[[0,'unp'],[T3,'maroon']], 16:[[0,'maroon']],
+ 17:[[0,'teal']], 18:[[0,'maroon'],[T3,'unpTopCeilP'],[T5,'unp']], 19:[[0,'blackEco']], 20:[[0,'maroon']]};
+// Maroon sheets swapped between boxes of the same build (Test 1): same system, other specimen
+var SHEET_SWAPS=[[T1,[1,5,16,20],'Test 1: maroon sheets swapped 1↔5 and 16↔20']];}
+const sysAt=(b,t)=>{let k=BOX_SYS[b][0][1];for(const [f,s] of BOX_SYS[b])if(t>=f)k=s;return k};
+
+/* Cross-section sketch of one roof system. Copied from webapp/js/diagram.js (the architects' tool and
+   its report): keep the two in step. The middle-barrier label says "Middle" (2026 wording). */
+// Cross-section sketch of one roof system. Not to scale: it shows order and position only.
+// Input: { name, top, atSheet, midGap, ceiling, insulation } with material objects
+// (name, short, swatch, profile).
+//
+// Drawn the way the test boxes are built up, on the same frame for every system so
+// the sketches line up card to card:
+//   - the ceiling sheet (if any) rests on the box rim, close to the sensors
+//   - a timber block on each wall (drawn in section: a box with a cross) carries the roof
+//   - the top sheet (or panel) sits on the blocks
+//   - a radiant barrier fixed under the sheet runs over the blocks and sags between them;
+//     one "in the middle of the air gap" hangs between the blocks' inner faces
+//   - the barrier never touches the ceiling
+// The three sensors (ceiling, air, steel plate) are drawn in every sketch.
+// Callouts name each part. Each part always labels on the same side (left or right),
+// so the cards read the same way and neither side gets crowded.
+
+const RoofDiagram = (function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const VW = 322, H = 108;
+  const LBL_L = 62;               // left labels end here (right-aligned)
+  const LBL_R = 256;              // right labels start here
+  const SX0 = 72, SX1 = 244;      // top sheet ends
+  const WALL_L = 84, WALL_R = 232;
+  const RIM = 46;                 // top of the box walls
+  const WALL_T = 9;               // box wall and floor thickness (same as the timber blocks)
+  const BOTTOM = 104;             // underside of the box floor
+  const FLOOR = BOTTOM - WALL_T;  // inside of the box floor
+  const CX = 158;                 // middle of the box: all three sensors line up here
+  const BUILD = 15;               // rim to top-sheet underside
+  const SHEET_Y = RIM - BUILD;    // the same for every system
+  const BLOCK_TOP = SHEET_Y + 2.2;   // room for a barrier between block and sheet
+  const BLOCK_W = 9;
+  const CEIL_H = 3.2;             // corrugation depth of the ceiling sheet
+  const SAG = 6, SAG_MID = 3;
+  const RIB = 6, RIB_W = 14, RIB_PITCH = 26;   // SuperV profile
+  const BL = WALL_L + BLOCK_W / 2, BR = WALL_R - BLOCK_W / 2;   // blocks' inner faces
+  // Labels name the actual material (its `tag`), e.g. "PolyEco RB" or "Painted Ceiling G26".
+  // Top sheet and panel label on the left; barrier, ceiling, core and sensors on the right.
+  const tag = (m) => (m && (m.tag || m.short || m.name)) || "";
+  let uid = 0;
+
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  // SuperV profile, underside at y: whole ribs only, centred, with a flat pan at each end.
+  function supervPath(y) {
+    const len = SX1 - SX0;
+    const n = Math.floor((len - 2 * 10 - RIB_W) / RIB_PITCH) + 1;
+    const margin = (len - ((n - 1) * RIB_PITCH + RIB_W)) / 2;
+    let d = `M ${SX0} ${y}`;
+    for (let k = 0; k < n; k++) {
+      const x = SX0 + margin + k * RIB_PITCH;
+      d += ` L ${x} ${y} L ${x + 4} ${y - RIB} L ${x + RIB_W - 4} ${y - RIB} L ${x + RIB_W} ${y}`;
+    }
+    return d + ` L ${SX1} ${y}`;
+  }
+
+  // Ceiling corrugation resting on the rim: troughs at the rim, crests CEIL_H above it,
+  // with a trough exactly at the middle of the box (where the ceiling sensor sits).
+  function corrugatedPath() {
+    const period = 12, x0 = WALL_L - BLOCK_W / 2, x1 = WALL_R + BLOCK_W / 2;
+    const y = (x) => RIM - CEIL_H / 2 + (CEIL_H / 2) * Math.cos(2 * Math.PI * (x - CX) / period);
+    let d = `M ${x0} ${y(x0).toFixed(2)}`;
+    for (let x = x0 + 0.75; x <= x1; x += 0.75) d += ` L ${x.toFixed(2)} ${y(x).toFixed(2)}`;
+    return d;
+  }
+
+  // Timber block in section: a filled rectangle with both diagonals (drafting convention).
+  function block(svg, xc, bottom) {
+    const x0 = xc - BLOCK_W / 2, x1 = xc + BLOCK_W / 2;
+    el("rect", { x: x0, y: BLOCK_TOP, width: BLOCK_W, height: bottom - BLOCK_TOP,
+      fill: "var(--diagram-wood)", stroke: "var(--diagram-wood-edge)", "stroke-width": 0.9 }, svg);
+    el("path", { d: `M ${x0} ${BLOCK_TOP} L ${x1} ${bottom} M ${x1} ${BLOCK_TOP} L ${x0} ${bottom}`,
+      fill: "none", stroke: "var(--diagram-wood-edge)", "stroke-width": 0.5 }, svg);
+  }
+
+  // A layer drawn as a coloured stroke over a thin dark outline,
+  // so pale materials (white, foil) still show on a light page.
+  function layer(svg, d, swatch, width, opts) {
+    el("path", { d, fill: "none", stroke: "var(--diagram-ink)", "stroke-width": width + 1.2,
+      "stroke-linejoin": "round", "stroke-linecap": "round", opacity: 0.6 }, svg);
+    el("path", { d, fill: "none", stroke: swatch, "stroke-width": width,
+      "stroke-linejoin": "round", "stroke-linecap": "round",
+      opacity: opts && opts.translucent ? 0.6 : 1 }, svg);
+  }
+
+  // Callouts: a dot on the part, a leader, the name. Labels on each side stack at least
+  // 11 units apart; a leader runs straight across when its label can sit level with the part.
+  // Split a label into lines of at most `max` characters (whole words).
+  function wrapLabel(text, max) {
+    const lines = [];
+    for (const w of String(text).split(" ")) {
+      const last = lines[lines.length - 1];
+      if (last && (last + " " + w).length <= max) lines[lines.length - 1] = last + " " + w;
+      else lines.push(w);
+    }
+    return lines;
+  }
+
+  // Callouts: a dot on the part, a leader, the name. Each item says which side it labels on.
+  // Long names wrap onto two lines; labels on a side stack without overlapping, and a leader
+  // runs straight across when its label can sit level with the part.
+  function callouts(svg, items) {
+    const LH = 9.5;                                         // line height
+    for (const side of ["L", "R"]) {
+      const left = side === "L";
+      const list = items.filter((it) => (it.side || "R") === side).sort((a, b) => a.y - b.y);
+      for (const it of list) { it.lines = wrapLabel(it.text, left ? 13 : 14); it.h = it.lines.length * LH; }
+      let prevBottom = -Infinity;
+      for (const it of list) { it.ly = Math.max(it.y, prevBottom + it.h / 2 + 4.5); prevBottom = it.ly + it.h / 2; }   // clear gap between separate labels
+      const over = prevBottom - (H - 2);
+      if (over > 0) for (const it of list) it.ly -= over;
+      for (const it of list) {
+        const xText = left ? LBL_L : LBL_R;
+        const xEnd = left ? xText + 3 : xText - 3;          // leader stops just short of the text
+        const xShoulder = left ? xText + 10 : xText - 10;
+        const d = Math.abs(it.ly - it.y) < 0.5
+          ? `M ${it.x} ${it.y} L ${xEnd} ${it.y}`
+          : `M ${it.x} ${it.y} L ${xShoulder} ${it.ly} L ${xEnd} ${it.ly}`;
+        el("path", { d, fill: "none", stroke: "var(--diagram-leader)", "stroke-width": 0.6 }, svg);
+        el("circle", { cx: it.x, cy: it.y, r: 1.2, fill: "var(--diagram-label)" }, svg);
+        const t = el("text", { x: xText, y: it.ly - (it.lines.length - 1) * LH / 2, "dominant-baseline": "middle",
+          "text-anchor": left ? "end" : "start", "font-size": 9, fill: "var(--diagram-label)" }, svg);
+        it.lines.forEach((ln, i) => {
+          const ts = el("tspan", { x: xText, dy: i ? LH : 0 }, t);
+          ts.textContent = ln;
+        });
+      }
+    }
+  }
+
+  function svg(sys, opts) {
+    const id = "rd" + (++uid);
+    const s = el("svg", { viewBox: `0 0 ${VW} ${H}`, class: "diagram", role: "img",
+      "aria-label": "Cross-section: " + sys.name });
+    const labels = [];
+
+    // insulation hatch (zig-zag batt pattern), used for foam cores
+    const defs = el("defs", {}, s);
+    const pat = el("pattern", { id: id + "-ins", width: 6, height: 10, patternUnits: "userSpaceOnUse" }, defs);
+    el("path", { d: "M 0 1 L 3 9 L 6 1", fill: "none", stroke: "var(--diagram-ins)", "stroke-width": 0.7 }, pat);
+
+    // test box: open top, walls and floor drawn double (as thick as the timber blocks)
+    const oL = WALL_L - WALL_T / 2, iL = WALL_L + WALL_T / 2, oR = WALL_R + WALL_T / 2, iR = WALL_R - WALL_T / 2;
+    el("path", { d: `M ${oL} ${RIM} L ${oL} ${BOTTOM} L ${oR} ${BOTTOM} L ${oR} ${RIM} L ${iR} ${RIM} L ${iR} ${FLOOR} L ${iL} ${FLOOR} L ${iL} ${RIM} Z`,
+      fill: "var(--diagram-wallfill)", stroke: "var(--diagram-wall)", "stroke-width": 0.9, "stroke-linejoin": "miter" }, s);
+    const first = opts && opts.labelSensors;          // the first sketch also names the box and sensors
+    if (first) labels.push({ text: "Test Box", x: oL, y: 80, side: "L" });
+
+    if (sys.top.translucent) {
+      const xs = [110, 134, 190];           // kept clear of the sensors in the middle
+      for (const x of xs) {
+        el("line", { x1: x - 12, y1: 3, x2: x + 12, y2: BOTTOM - 4, stroke: "var(--diagram-sun)",
+          "stroke-width": 1.2, "stroke-dasharray": "3 3" }, s);
+      }
+      labels.push({ text: "Sunlight", x: xs[0] + 1, y: 56, side: "L" });
+    }
+
+    if (sys.ceiling) {
+      layer(s, corrugatedPath(), sys.ceiling.swatch, 1.8);
+      labels.push({ text: tag(sys.ceiling), x: BR - 14, y: RIM - CEIL_H / 2, side: "R" });
+    }
+
+    const barrier = sys.atSheet || sys.midGap;
+    if (sys.atSheet) {
+      // over the blocks (between block and sheet), sagging between them
+      const y = SHEET_Y + 1.1, x0 = WALL_L - BLOCK_W / 2, x1 = WALL_R + BLOCK_W / 2;
+      const d = `M ${x0} ${y} L ${BL} ${y} Q ${(BL + BR) / 2} ${y + 2 * SAG} ${BR} ${y} L ${x1} ${y}`;
+      layer(s, d, barrier.swatch, barrier.thick ? 2.4 : 1.3);
+      labels.push({ text: tag(barrier), x: BR - 22, y: y + 2 * SAG * 0.35, side: "R" });
+    }
+    if (sys.midGap) {
+      // hung between the blocks' inner faces, in the middle of the gap
+      const y = SHEET_Y + 5.5;
+      layer(s, `M ${BL} ${y} Q ${(BL + BR) / 2} ${y + 2 * SAG_MID} ${BR} ${y}`, barrier.swatch, barrier.thick ? 2.4 : 1.3);
+      labels.push({ text: tag(barrier) + ", Middle", x: BR - 22, y: y + 2 * SAG_MID * 0.35, side: "R" });
+    }
+
+    // blocks drawn over the barrier's ends; they sit on the ceiling sheet, or on the rim
+    const blockBottom = sys.ceiling ? RIM - CEIL_H : RIM;
+    block(s, WALL_L, blockBottom);
+    block(s, WALL_R, blockBottom);
+
+    if (sys.top.profile === "panel") {
+      // sandwich panel on the blocks: coloured top skin, foam core
+      const h = 11, y0 = BLOCK_TOP - h;
+      el("rect", { x: SX0, y: y0, width: SX1 - SX0, height: h, fill: `url(#${id}-ins)`,
+        stroke: "var(--diagram-ink)", "stroke-opacity": 0.6, "stroke-width": 0.8 }, s);
+      el("rect", { x: SX0, y: y0 - 2, width: SX1 - SX0, height: 2.4, fill: sys.top.swatch,
+        stroke: "var(--diagram-ink)", "stroke-opacity": 0.6, "stroke-width": 0.8 }, s);
+      labels.push({ text: tag(sys.top), x: SX0 + 3, y: y0 - 1, side: "L" });
+      if (sys.insulation) labels.push({ text: tag(sys.insulation), x: SX1 - 4, y: y0 + h / 2, side: "R" });
+    } else {
+      layer(s, supervPath(SHEET_Y), sys.top.swatch, 2.2, { translucent: sys.top.translucent });
+      labels.push({ text: tag(sys.top), x: SX0 + 4, y: SHEET_Y, side: "L" });
+    }
+
+    sensors(s, sys, labels, opts && opts.labelSensors);
+    callouts(s, labels);
+    return s;
+  }
+
+  // The three sensors, in the same place in every box, lined up in the middle:
+  //   Ceiling sensor: on the underside of the bottom-most layer (in a ceiling trough)
+  //   Air sensor:     hanging in the box air
+  //   Plate sensor:   under a steel plate lying in the box
+  // `withLabels` adds their callouts (only the first sketch on the page needs them).
+  function sensors(s, sys, labels, withLabels) {
+    let under;                                        // underside of the bottom-most layer at the middle
+    if (sys.ceiling) under = RIM + 0.9;
+    else if (sys.atSheet) under = SHEET_Y + 1.1 + SAG + 1.2;
+    else if (sys.midGap) under = SHEET_Y + 5.5 + SAG_MID + 1.2;
+    else if (sys.top.profile === "panel") under = BLOCK_TOP;
+    else under = SHEET_Y + 1.1;
+    const cy = under + 2.6;
+    ring(s, CX, cy);
+
+    // air sensor: hanging in the box air
+    const ay0 = 54, ah = 10;                 // just below the timber blocks (and the ceiling sensor)
+    el("rect", { x: CX - 1.6, y: ay0, width: 3.2, height: ah, rx: 1.4,
+      fill: "var(--surface)", stroke: "var(--diagram-sensor)", "stroke-width": 1.3 }, s);
+
+    // steel plate with its sensor under it
+    const py = FLOOR - 12, pw = 72;
+    el("rect", { x: CX - pw / 2, y: py, width: pw, height: 2.8, fill: "var(--diagram-steel)",
+      stroke: "var(--diagram-ink)", "stroke-opacity": 0.6, "stroke-width": 0.6 }, s);
+    const pcy = py + 2.8 + 2.6;
+    ring(s, CX, pcy);
+
+    if (withLabels) {
+      labels.push({ text: "Ceiling Sensor", x: CX + 2.4, y: cy, side: "R" });
+      labels.push({ text: "Air Sensor", x: CX + 1.6, y: ay0 + ah / 2, side: "R" });
+      labels.push({ text: "Plate Sensor", x: CX + 2.4, y: pcy, side: "R" });
+    }
+  }
+  function ring(s, x, y) {
+    el("circle", { cx: x, cy: y, r: 2.3, fill: "var(--surface)", stroke: "var(--diagram-sensor)", "stroke-width": 1.3 }, s);
+    el("circle", { cx: x, cy: y, r: 0.8, fill: "var(--diagram-sensor)" }, s);
+  }
+
+  return { svg };
+})();
+
+function renderSetups(W){
+  const box=$('#setups');box.innerHTML='';
+  const B=[...S.sel].sort((a,b)=>a-b);
+  $('#setupInfo').textContent=B.length?`As built at ${fmtDHM(W.t1)} (end of the shown window).`:'';
+  if(!B.length){box.innerHTML='<div class="small">No boxes selected.</div>';return}
+  const groups=new Map();
+  for(const b of B){const k=sysAt(b,W.t1);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(b)}
+  let first=true;
+  for(const [k,boxes] of groups){
+    const s=ROOF_SYS[k],d=document.createElement('div');d.className='sys';
+    const h=document.createElement('h3');
+    h.innerHTML=boxes.map(b=>`<span class="bx" title="Box ${b}"><i style="background:${boxColor(b)}"></i>${b}</span>`).join('')+`<span>${sysName(k)}</span>`;
+    d.appendChild(h);
+    d.appendChild(RoofDiagram.svg({name:sysName(k),top:ROOF_MAT[s.top],
+      atSheet:s.pos==='top'?ROOF_MAT[s.bar]:null,midGap:s.pos==='mid'?ROOF_MAT[s.bar]:null,
+      ceiling:s.ceil?ROOF_MAT[s.ceil]:null,insulation:s.ins?ROOF_MAT[s.ins]:null},{labelSensors:first}));
+    first=false;
+    const l=document.createElement('div');l.className='layers';l.textContent=sysLayers(k);d.appendChild(l);
+    // changes at these boxes inside the window: the lines before and after belong to different builds
+    const notes=[];
+    for(const b of boxes){const p=BOX_SYS[b];for(let i=1;i<p.length;i++)if(p[i][0]>W.t0&&p[i][0]<=W.t1)
+      notes.push(`Box ${b}: changed ${fmtDHM(p[i][0])}, before that ${sysName(p[i-1][1])}.`)}
+    for(const [t,bs,txt] of SHEET_SWAPS)if(t>W.t0&&t<=W.t1&&bs.some(b=>boxes.includes(b)))notes.push(`${fmtDHM(t)} ${txt} (same build, other sheet).`);
+    for(const n of notes){const c=document.createElement('div');c.className='chgnote';c.textContent=n;d.appendChild(c)}
+    box.appendChild(d);
+  }
+}
 const COLS=[[5,4,3,2,1],[6,7,8,9,10],[15,14,13,12,11],[16,17,18,19,20]];  // west to east, each north to south
 const POS={}; COLS.forEach((c,ci)=>c.forEach((b,ni)=>POS[b]={c:ci,n:ni}));
 const PRESETS=[
@@ -976,7 +1315,7 @@ function render(){
   const A=analyze(W);S.last={W,A};
   $('#backZoom').disabled=!S.zoomStack.length;$('#resetZoom').disabled=!S.win;
   $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. ${TOUCH?'<b>Pinch</b> the chart to zoom, <b>drag with one finger</b> to move left/right, <b>press and hold, then drag</b> to zoom into a span, <b>tap</b> for the values; ← Back undoes a zoom.':'<b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.'}`;
-  drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);
+  drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);renderSetups(W);
   const items=diagnose(W,A);drawDiag(items);S.last.items=items;
 }
 function refresh(){buildUI();render()}
