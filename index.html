@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="6840051531f1">
+<meta name="viewer-version" content="457afe55d582">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -138,13 +138,14 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
 }
 /* Roof-system sketches of the selected boxes. Wide screens: a column on the right that stays in view
    while the page scrolls; narrower screens: a card under the chart. */
-#setupCard .sys{border-top:1px solid var(--grid);padding:8px 0 6px}
-#setupCard .sys:first-of-type{border-top:0}
+/* sketches flow into as many columns as fit (about 300 px each) */
+#setups{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;margin-top:6px}
+#setupCard .sys{border:1px solid var(--grid);border-radius:8px;padding:6px 8px;min-width:0}
 #setupCard .sys h3{margin:0 0 2px;font-size:13px;font-weight:650;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 #setupCard .sys h3 .bx i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:3px}
 #setupCard .sys .layers{font-size:12px;color:var(--muted);margin-top:2px}
 #setupCard .sys .chgnote{font-size:12px;color:var(--chg);margin-top:2px}
-#setupCard svg.diagram{width:100%;max-width:520px;height:auto;display:block}
+#setupCard svg.diagram{width:100%;height:auto;display:block}
 #setupCard svg.diagram text{font-size:9px;fill:var(--diagram-label)}
 #setupCard{--surface:var(--panel);--diagram-ink:#0b0b0b;--diagram-wall:#c3c2b7;--diagram-label:#52514e;--diagram-sensor:#1f3f7a;--diagram-steel:#9aa1a8;
   --diagram-wood:#e2c79c;--diagram-wood-edge:#8a6a3e;--diagram-leader:#a9a79f;--diagram-ins:#b8b5aa;--diagram-wallfill:#e2e0d8;--diagram-sun:#eda100}
@@ -153,8 +154,8 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
 :root[data-theme="dark"] #setupCard{--diagram-ink:#000;--diagram-wall:#4a4a46;--diagram-label:#c3c2b7;--diagram-sensor:#9db8e6;--diagram-steel:#7d848b;
   --diagram-wood:#7a5f3c;--diagram-wood-edge:#c9a878;--diagram-leader:#5f5e59;--diagram-ins:#8a877e;--diagram-wallfill:#33332f;--diagram-sun:#c98500}
 @media (min-width:1400px){
-  main{max-width:1860px}
-  #app{grid-template-columns:minmax(0,1fr) minmax(340px,440px)!important}
+  main{max-width:none}
+  #app{grid-template-columns:minmax(0,1fr) clamp(330px,36vw,1080px)!important}
   #app>*{grid-column:1}
   #app>#setupCard{grid-column:2;grid-row:1/span 6;align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
 }
