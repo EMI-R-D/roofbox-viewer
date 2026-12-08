@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="457afe55d582">
+<meta name="viewer-version" content="e8d59c8d5af7">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -153,6 +153,21 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
   --diagram-wood:#7a5f3c;--diagram-wood-edge:#c9a878;--diagram-leader:#5f5e59;--diagram-ins:#8a877e;--diagram-wallfill:#33332f;--diagram-sun:#c98500}}
 :root[data-theme="dark"] #setupCard{--diagram-ink:#000;--diagram-wall:#4a4a46;--diagram-label:#c3c2b7;--diagram-sensor:#9db8e6;--diagram-steel:#7d848b;
   --diagram-wood:#7a5f3c;--diagram-wood-edge:#c9a878;--diagram-leader:#5f5e59;--diagram-ins:#8a877e;--diagram-wallfill:#33332f;--diagram-sun:#c98500}
+.fold,.swipehint{display:none}
+/* phones: the panel folds away behind its heading, and the sketches sit in one row that scrolls sideways
+   on its own (the page doesn't move); each sketch snaps into place */
+@media (max-width:640px){
+  #setupHead{cursor:pointer;display:flex;align-items:baseline;gap:6px;margin:0}
+  #setupHead .fold{display:inline;margin-left:auto;color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap}
+  #setupHead .fold::after{content:"Hide ▴"}
+  #setupCard.folded #setupHead .fold::after{content:"Show ▾"}
+  #setupCard.folded #setupBody{display:none}
+  #setupBody{margin-top:6px}
+  .swipehint{display:block}
+  #setups{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:8px;touch-action:pan-x pan-y}
+  #setupCard .sys{flex:0 0 86%;scroll-snap-align:start}
+  #setupCard .sys:only-child{flex-basis:100%}
+}
 @media (min-width:1400px){
   main{max-width:none}
   #app{grid-template-columns:minmax(0,1fr) clamp(330px,36vw,1080px)!important}
@@ -223,10 +238,13 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
     <div class="small" style="margin-top:4px">Drag on the chart (or the sun and wind charts) to zoom, or use the mouse wheel (up = in, down = out); double-click to reset. When zoomed in, drag the scroll bar under the chart (or use its ◀ ▶ buttons, Shift + mouse wheel, or a sideways trackpad swipe) to move left and right at the same zoom. Click a legend entry to highlight it. Solid line = Plate, dashed = Air, dotted = Ceiling. Error readings (-127, 85, 0) are left out of the lines and shown in the strip below.</div>
   </div>
 
-  <div class="card" id="setupCard"><h2>Roof systems of the selected boxes</h2>
+  <div class="card folded" id="setupCard"><h2 id="setupHead">Roof systems of the selected boxes <span class="small" id="setupCount"></span><span class="fold"></span></h2>
+    <div id="setupBody">
     <div class="small" id="setupInfo"></div>
+    <div class="small swipehint">Swipe the sketches sideways to see the other builds.</div>
     <div id="setups"></div>
     <div class="small" style="margin-top:6px">Cross-sections, not to scale: they show the order and position of the layers only. Boxes with the same build share one sketch. The logged "Ceiling" sensor is on the underside of the lowest layer. Source: test_config/installations.csv.</div>
+    </div>
   </div>
 
   <div class="card" id="wxCard" style="display:none"><h2>Weather (Tempest station, nearby building)</h2>
@@ -587,9 +605,12 @@ const RoofDiagram = (function () {
   return { svg };
 })();
 
+// phones: the panel folds away (closed at first); tap its heading to open or close it
+document.getElementById('setupHead').onclick=()=>document.getElementById('setupCard').classList.toggle('folded');
 function renderSetups(W){
   const box=$('#setups');box.innerHTML='';
   const B=[...S.sel].sort((a,b)=>a-b);
+  $('#setupCount').textContent=B.length?`· ${B.length} box${B.length>1?'es':''}`:'';
   $('#setupInfo').textContent=B.length?`As built at ${fmtDHM(W.t1)} (end of the shown window).`:'';
   if(!B.length){box.innerHTML='<div class="small">No boxes selected.</div>';return}
   const groups=new Map();
