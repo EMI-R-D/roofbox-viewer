@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="cfdbcbe024c5">
+<meta name="viewer-version" content="241aa52c3ec3">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -122,6 +122,13 @@ details summary{cursor:pointer;font-weight:600}
 .boxsel{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 56px}
 .presets{display:grid;grid-template-columns:repeat(2,max-content);gap:5px 6px;margin-top:20px}
 .presets button{padding:3px 12px}
+/* rack top view beside the presets (true north up); hidden on phones, the box buttons already show the layout */
+#rackMap{flex:none;margin-top:2px}
+#rackMap text{font-size:10px;fill:var(--muted)}
+#rackMap .bx{cursor:pointer}
+#rackMap .bx text{font-size:10.5px;fill:var(--ink);font-weight:600}
+#rackMap .bx.m text{fill:#fff}
+@media (max-width:640px){#rackMap{display:none}}
 #boxChips .rk{font-size:11px;color:var(--muted);text-align:center;grid-column:1/-1}
 #boxChips .aisle{grid-column:3;grid-row:2/7;border-left:1px dashed var(--line);border-right:1px dashed var(--line);height:100%;justify-self:center;width:8px}
 #authCard form{display:grid;gap:8px;max-width:320px}
@@ -238,6 +245,7 @@ main,#app{grid-template-columns:minmax(0,1fr)!important}
       <span class="lbl" style="padding-top:20px">Boxes</span>
       <div class="chips" id="boxChips"></div>
       <div id="presets" class="presets"></div>
+      <svg id="rackMap" width="236" height="214" role="img" aria-label="Rack top view, true north up"></svg>
     </div>
   </div>
 
@@ -1373,6 +1381,42 @@ function buildUI(){
     c.onclick=()=>{S.sel.has(b)?S.sel.delete(b):S.sel.add(b);buildUI();render()};bc.appendChild(c)}
   const pr=$('#presets');if(!pr.children.length)PRESETS.forEach(([n,l])=>{const c=document.createElement('button');c.textContent=n;c.onclick=()=>{S.sel=new Set(typeof l==='function'?l():l);buildUI();render()};pr.appendChild(c)});
   document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
+  drawRackMap();
+}
+/* Rack top view, true north up. The rack's long axis points 325° (Test_Rack_Reference.md), so the
+   rack drawing is turned 35° anticlockwise. Maroon-roof boxes are filled maroon; boxes on the chart
+   get a thick outline in their chart colour. Click a box to add or remove it. */
+function drawRackMap(){
+  const svg=$('#rackMap');if(!svg)return;svg.innerHTML='';
+  const W=236,H=214,cx=114,cy=94,a=-35*Math.PI/180,ca=Math.cos(a),sa=Math.sin(a);
+  const B=22,G=4,AI=12,colX=[0,B+G,2*(B+G)+AI,3*(B+G)+AI],rw=colX[3]+B,rh=5*(B+G)-G;
+  // rack-local point (x right = rack east side, y down = towards the south end), centred, then turned
+  const P=(x,y)=>{x-=rw/2;y-=rh/2;return [cx+x*ca-y*sa,cy+x*sa+y*ca]};
+  const poly=(pts,attrs)=>el('polygon',Object.assign({points:pts.map(q=>q.join(',')).join(' ')},attrs),svg);
+  const txt=(q,t,attrs={})=>{const e=el('text',Object.assign({x:q[0],y:q[1],'text-anchor':'middle','dominant-baseline':'central'},attrs),svg);e.textContent=t;return e};
+  // SE roof overhang past the gable wall (under/just beyond the south row), and the wall line itself
+  poly([P(-10,rh-B/2),P(rw+10,rh-B/2),P(rw+10,rh+32),P(-10,rh+32)],{fill:css('--grid'),opacity:.55});
+  const w1=P(-14,rh-B/2),w2=P(rw+14,rh-B/2);el('line',{x1:w1[0],y1:w1[1],x2:w2[0],y2:w2[1],stroke:css('--muted'),'stroke-width':1.5},svg);
+  txt(P(rw/2+6,rh+22),'SE overhang');
+  // aisle
+  const ai0=2*(B+G)-G;poly([P(ai0,-4),P(ai0+AI+G,-4),P(ai0+AI+G,rh+4),P(ai0,rh+4)],{fill:'none',stroke:css('--line'),'stroke-dasharray':'3 2'});
+  // boxes
+  for(let b=1;b<=20;b++){const c=POS[b].c,n=POS[b].n,x=colX[c],y=n*(B+G),m=MAROON.includes(b),on=S.sel.has(b);
+    const g=el('g',{class:'bx'+(m?' m':'')},svg);g.appendChild(Object.assign(document.createElementNS('http://www.w3.org/2000/svg','title'),{textContent:'Box '+b+(m?' (maroon)':'')+(on?', on the chart':'')}));
+    const pts=[P(x,y),P(x+B,y),P(x+B,y+B),P(x,y+B)].map(q=>q.join(',')).join(' ');
+    el('polygon',{points:pts,fill:m?'#7a2230':css('--panel'),stroke:on?boxColor(b):css('--line'),'stroke-width':on?3:1},g);
+    const q=P(x+B/2,y+B/2),t=el('text',{x:q[0],y:q[1],'text-anchor':'middle','dominant-baseline':'central'},g);t.textContent=b;
+    g.onclick=()=>{S.sel.has(b)?S.sel.delete(b):S.sel.add(b);buildUI();render()}}
+  // end and side labels
+  txt(P(rw/2,-12),'N end');
+  txt(P(-13,rh/2),'W side',{transform:`rotate(55 ${P(-13,rh/2).join(' ')})`});
+  txt(P(rw+13,rh/2),'E side',{transform:`rotate(55 ${P(rw+13,rh/2).join(' ')})`});
+  // north arrow
+  el('line',{x1:W-14,y1:30,x2:W-14,y2:8,stroke:css('--ink'),'stroke-width':1.5},svg);
+  el('polygon',{points:`${W-14},3 ${W-18},11 ${W-10},11`,fill:css('--ink')},svg);
+  txt([W-14,38],'N',{style:'fill:var(--ink);font-weight:700'});
+  // key
+  el('rect',{x:2,y:H-12,width:10,height:10,fill:'#7a2230'},svg);txt([14,H-7],'maroon roof',{'text-anchor':'start'});
 }
 function render(){
   if(!S.rows.length)return;
