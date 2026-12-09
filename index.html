@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="301357ec9ebc">
+<meta name="viewer-version" content="0533e4bdec2f">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -341,6 +341,7 @@ const RACK_EVENTS=[
  [[2026,11,4,9,40],[7],'sensor','B7 sensor','B7 ceiling sensor attached'],
  [[2026,11,7,10,0],Array.from({length:20},(_,i)=>i+1),'other','wiped','Rain water wiped off all roof samples 10:00-10:30 (no box opened); boxes warm faster from ~10:35'],
  [[2026,11,7,10,15],[18],'lid','B18 lid','Box 18 lid found partly lifted (weekend wind?); no water inside; re-seated ~10:30'],
+ [[2026,11,9,10,0],Array.from({length:20},(_,i)=>i+1),'other','wiped','Rain water wiped off all roof samples 10:00-10:15 after overnight rain; many lids lifted to let the water run off'],
 ].map(([d,boxes,kind,short,text])=>({t:Date.UTC(...d)/1000,boxes,kind,short,text}));
 const rackEv=(t0,t1)=>RACK_EVENTS.filter(e=>e.t>=t0&&e.t<=t1&&e.boxes.some(b=>S.sel.has(b)));
 const maroonAt=t=>{let m=MAROON_SETS[0];for(const x of MAROON_SETS)if(t>=x.from)m=x;return m.boxes};
