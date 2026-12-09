@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<meta name="viewer-version" content="0533e4bdec2f">
+<meta name="viewer-version" content="22c93a8b835f">
 <title>Roof Box Log Viewer</title>
 <style>
 :root{
@@ -663,9 +663,12 @@ function renderSetups(W,A){
 const COLS=[[5,4,3,2,1],[6,7,8,9,10],[15,14,13,12,11],[16,17,18,19,20]];  // west to east, each north to south
 const POS={}; COLS.forEach((c,ci)=>c.forEach((b,ni)=>POS[b]={c:ci,n:ni}));
 const PRESETS=[
- ['Maroon (8)',()=>MAROON],['All 20',Array.from({length:20},(_,i)=>i+1)],
- ['West column',COLS[0]],['Column 2',COLS[1]],['Column 3',COLS[2]],['East column',COLS[3]],
- ['North end',[5,6,15,16]],['South end',[1,10,11,20]],['Corners',[1,5,6,10,11,15,16,20]],['None',[]]];
+ // two per row, in this order
+ ['All 20',Array.from({length:20},(_,i)=>i+1)],['None',[]],
+ ['Maroon (8)',()=>MAROON],['Corners',[1,5,6,10,11,15,16,20]],
+ ['North end',[5,6,15,16]],['South end',[1,10,11,20]],
+ ['East column',COLS[3]],['West column',COLS[0]],
+ ['Column 2',COLS[1]],['Column 3',COLS[2]]];
 const GAP_S=900;
 const TOUCH=matchMedia('(pointer:coarse)').matches;
 /* time-axis step: the usual one for the span, wider when the chart is narrow (phones) so labels don't overlap */
@@ -1183,14 +1186,15 @@ function drawEvents(W,A){
 }
 
 /* ---------- legend ---------- */
-function drawLegend(A){
+function drawLegend(A,W){
   const L=$('#legend');L.innerHTML='';
   $('#legendHead').textContent=A.B.length?`Peak ${SENS[pkSens()]}, °C`:'';
   byPeak(A,A.B).forEach(b=>{const s=document.createElement('span');s.className=S.hi!==null&&S.hi!==b?'dim':'';const pk=peakOf(A,b);
     s.innerHTML=`<svg viewBox="0 0 22 8"><line x1="0" x2="22" y1="4" y2="4" stroke="${boxColor(b)}" stroke-width="3"/></svg>Box ${b}<span class="pk">${pk==null?'–':pk.toFixed(1)}</span>`;
     s.onclick=()=>{S.hi=S.hi===b?null:b;render()};L.appendChild(s)});
   if(S.wx.length&&S.wxAir&&S.mode==='abs'){const s=document.createElement('span');s.title='Click to hide';
-    s.innerHTML=`<svg viewBox="0 0 22 8"><line x1="0" x2="22" y1="4" y2="4" stroke="${css('--wxair')}" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg>Outside air (Tempest)`;
+    const air=W?wxSlice(W.t0,W.t1).map(r=>r.air).filter(v=>v!==null):[],apk=air.length?Math.max(...air):null;
+    s.innerHTML=`<svg viewBox="0 0 22 8"><line x1="0" x2="22" y1="4" y2="4" stroke="${css('--wxair')}" stroke-width="2" stroke-dasharray="9 3 2 3"/></svg>Outside air (Tempest)<span class="pk">${apk==null?'–':apk.toFixed(1)}</span>`;
     s.onclick=()=>{S.wxAir=false;refresh()};L.appendChild(s)}
 }
 
@@ -1376,7 +1380,7 @@ function render(){
   const A=analyze(W);S.last={W,A};
   $('#backZoom').disabled=!S.zoomStack.length;$('#resetZoom').disabled=!S.win;
   $('#zoomInfo').innerHTML=`Showing <b>${fmtDHM(W.t0)}</b> to <b>${fmtDHM(W.t1)}</b>${S.win?' (zoomed)':''}. ${TOUCH?'<b>Pinch</b> the chart to zoom, <b>drag with one finger</b> to move left/right, <b>press and hold, then drag</b> to zoom into a span, <b>tap</b> for the values; ← Back undoes a zoom.':'<b>Click and drag across the chart</b> to zoom into that time, or <b>scroll the mouse wheel</b> over it (up = in, down = out); ← Back undoes one zoom.'}`;
-  drawChart(W,A);drawEvents(W,A);drawLegend(A);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);renderSetups(W,A);
+  drawChart(W,A);drawEvents(W,A);drawLegend(A,W);drawWeather(W);drawPan();drawScatter(A);drawBatt(W);drawStats(A);renderSetups(W,A);
   const items=diagnose(W,A);drawDiag(items);S.last.items=items;
 }
 function refresh(){buildUI();render()}
